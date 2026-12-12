@@ -76,7 +76,7 @@
         <div>
           <div class="flex items-center gap-2">
             <h1 class="text-lg sm:text-xl font-bold tracking-tight">SnapGrade OMR</h1>
-            <span class="px-2 py-0.5 text-[11px] font-mono font-bold bg-emerald-500/25 text-emerald-300 rounded-full border border-emerald-400/40">v2.4</span>
+            <span class="px-2 py-0.5 text-[11px] font-mono font-bold bg-emerald-500/25 text-emerald-300 rounded-full border border-emerald-400/40">v2.5</span>
             <span class="px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wider bg-indigo-500/30 text-indigo-200 rounded-full border border-indigo-400/30">65-Item (A–F)</span>
           </div>
           <p class="text-xs text-indigo-200/80 hidden sm:block">Optical Mark Recognition &amp; Student Name Snippet Recorder</p>
@@ -248,24 +248,27 @@
 
         <!-- Mode B: Live Camera Capture -->
         <div id="panel-camera-mode" class="hidden p-4 sm:p-5 border-b border-slate-200 bg-slate-900">
-          <div class="relative max-w-md mx-auto rounded-2xl overflow-hidden bg-black border-2 border-slate-700 aspect-[3/4] shadow-2xl">
+          <div class="relative max-w-md mx-auto rounded-2xl overflow-hidden bg-black border-2 border-slate-700 aspect-[3/4] shadow-2xl canvas-container">
             <video id="camera-video" autoplay playsinline muted class="w-full h-full object-cover"></video>
-            <!-- Real-time Live Square Tracking Overlay Canvas -->
-            <canvas id="camera-overlay" class="absolute inset-0 w-full h-full pointer-events-none"></canvas>
+            <!-- Interactive Draggable 4-Corner Overlay Canvas -->
+            <canvas id="camera-overlay" class="absolute inset-0 w-full h-full touch-none cursor-crosshair"></canvas>
 
             <!-- Live Tracking Status Pill -->
             <div class="absolute top-3 inset-x-0 flex justify-center pointer-events-none px-3">
-              <span id="camera-track-status" class="px-3 py-1 rounded-full bg-black/75 text-amber-300 text-[11px] font-semibold backdrop-blur-sm border border-amber-500/40 shadow">
-                Scanning for 4 black corner squares...
+              <span id="camera-track-status" class="px-3 py-1 rounded-full bg-black/80 text-emerald-300 text-[11px] font-semibold backdrop-blur-sm border border-emerald-500/40 shadow">
+                Drag TL, TR, BR, BL onto the 4 outer black squares
               </span>
             </div>
 
-            <!-- Auto-Capture Toggle & Bottom Hint -->
-            <div class="absolute bottom-3 inset-x-0 flex flex-col items-center gap-1.5 px-3">
-              <label class="pointer-events-auto inline-flex items-center gap-2 px-3 py-1 rounded-full bg-black/75 text-white text-[11px] font-medium backdrop-blur-sm border border-white/15 cursor-pointer">
-                <input id="chk-auto-capture" type="checkbox" class="accent-emerald-500 rounded cursor-pointer" />
-                <span>Auto-Capture when all 4 squares lock</span>
+            <!-- Camera Box Mode Toggle (Manual Drag vs Auto-Track) -->
+            <div class="absolute bottom-3 inset-x-0 flex flex-wrap items-center justify-center gap-2 px-3">
+              <label class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-black/80 text-white text-[11px] font-medium backdrop-blur-sm border border-white/15 cursor-pointer">
+                <input id="chk-auto-track" type="checkbox" class="accent-indigo-500 rounded cursor-pointer" />
+                <span>Auto-Track Squares</span>
               </label>
+              <button id="btn-reset-cam-box" type="button" class="px-3 py-1 rounded-full bg-black/80 hover:bg-slate-800 text-slate-200 text-[11px] font-medium backdrop-blur-sm border border-white/15 transition">
+                Reset Box
+              </button>
             </div>
           </div>
 
@@ -458,7 +461,7 @@
       <div id="print-report-area" class="p-6 overflow-y-auto bg-white text-slate-900 space-y-4">
         <div class="border-b-2 border-slate-800 pb-3 flex items-center justify-between">
           <div>
-            <h1 class="text-xl font-bold">SnapGrade OMR <span class="text-sm font-mono font-normal text-slate-500">(v2.4)</span> — Examination Score Sheet</h1>
+            <h1 class="text-xl font-bold">SnapGrade OMR <span class="text-sm font-mono font-normal text-slate-500">(v2.5)</span> — Examination Score Sheet</h1>
             <p class="text-xs text-slate-600" id="print-report-meta">65-Item Multiple Choice (A–F)</p>
           </div>
           <div class="text-right text-xs text-slate-600" id="print-report-date"></div>
@@ -561,9 +564,16 @@
         facingMode: 'environment',
         trackingRafId: null,
         lastTrackTime: 0,
-        liveTrackedCorners: null,
-        consecutiveLockFrames: 0,
-        autoCaptureCooldown: 0,
+        // Normalized [0..1] draggable 4-corner box on the live camera viewfinder (TL, TR, BR, BL)
+        camNormCorners: [
+          { nx: 0.14, ny: 0.24 },
+          { nx: 0.86, ny: 0.24 },
+          { nx: 0.86, ny: 0.86 },
+          { nx: 0.14, ny: 0.86 },
+        ],
+        draggingCamCornerIdx: -1,
+        draggingWholeCamBox: false,
+        lastCamDragNorm: null,
       };
 
       // =========================================================================
@@ -594,7 +604,8 @@
         cameraVideo: document.getElementById('camera-video'),
         cameraOverlay: document.getElementById('camera-overlay'),
         cameraTrackStatus: document.getElementById('camera-track-status'),
-        chkAutoCapture: document.getElementById('chk-auto-capture'),
+        chkAutoTrack: document.getElementById('chk-auto-track'),
+        btnResetCamBox: document.getElementById('btn-reset-cam-box'),
         btnSwitchCamera: document.getElementById('btn-switch-camera'),
         btnCapturePhoto: document.getElementById('btn-capture-photo'),
         // Workspace
@@ -642,28 +653,309 @@
       };
 
       // =========================================================================
-      // 4. UTILITY FUNCTIONS (TOASTS & STORAGE)
+      // 10. CAMERA CAPTURE & DRAGGABLE 4-CORNER VIEWFINDER WORKFLOW
       // =========================================================================
-      function showToast(message, type = 'info') {
-        const colors = {
-          info: 'bg-slate-900 text-white border-slate-700',
-          success: 'bg-emerald-700 text-white border-emerald-500',
-          warning: 'bg-amber-600 text-white border-amber-400',
-          error: 'bg-rose-700 text-white border-rose-500',
-        };
-        const toast = document.createElement('div');
-        toast.className = `pointer-events-auto px-4 py-2.5 rounded-xl shadow-lg border text-xs sm:text-sm font-medium transition-all duration-300 transform translate-y-2 opacity-0 ${colors[type] || colors.info}`;
-        toast.textContent = message;
-        dom.toastContainer.appendChild(toast);
+      function resetCameraBox() {
+        state.camNormCorners = [
+          { nx: 0.14, ny: 0.24 },
+          { nx: 0.86, ny: 0.24 },
+          { nx: 0.86, ny: 0.86 },
+          { nx: 0.14, ny: 0.86 },
+        ];
+      }
 
-        requestAnimationFrame(() => {
-          toast.classList.remove('translate-y-2', 'opacity-0');
+      function getNormalizedOverlayPoint(clientX, clientY) {
+        const rect = dom.cameraOverlay.getBoundingClientRect();
+        return {
+          nx: Math.max(0.02, Math.min(0.98, (clientX - rect.left) / rect.width)),
+          ny: Math.max(0.02, Math.min(0.98, (clientY - rect.top) / rect.height)),
+        };
+      }
+
+      function pointInPoly(nx, ny, pts) {
+        let inside = false;
+        for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+          const xi = pts[i].nx, yi = pts[i].ny;
+          const xj = pts[j].nx, yj = pts[j].ny;
+          const intersect = ((yi > ny) !== (yj > ny)) && (nx < ((xj - xi) * (ny - yi)) / (yj - yi + 1e-9) + xi);
+          if (intersect) inside = !inside;
+        }
+        return inside;
+      }
+
+      function handleCamOverlayDown(clientX, clientY) {
+        if (dom.chkAutoTrack.checked) return;
+        const pt = getNormalizedOverlayPoint(clientX, clientY);
+        let closestIdx = -1;
+        let minDist = 0.095; // Generous finger touch radius on mobile
+
+        state.camNormCorners.forEach((c, idx) => {
+          const d = Math.hypot(c.nx - pt.nx, c.ny - pt.ny);
+          if (d < minDist) {
+            minDist = d;
+            closestIdx = idx;
+          }
         });
 
-        setTimeout(() => {
-          toast.classList.add('opacity-0', 'translate-y-2');
-          setTimeout(() => toast.remove(), 300);
-        }, 3200);
+        if (closestIdx !== -1) {
+          state.draggingCamCornerIdx = closestIdx;
+        } else if (pointInPoly(pt.nx, pt.ny, state.camNormCorners)) {
+          state.draggingWholeCamBox = true;
+          state.lastCamDragNorm = pt;
+        }
+      }
+
+      function handleCamOverlayMove(clientX, clientY) {
+        if (state.draggingCamCornerIdx === -1 && !state.draggingWholeCamBox) return;
+        const pt = getNormalizedOverlayPoint(clientX, clientY);
+
+        if (state.draggingCamCornerIdx !== -1) {
+          state.camNormCorners[state.draggingCamCornerIdx] = { nx: pt.nx, ny: pt.ny };
+        } else if (state.draggingWholeCamBox && state.lastCamDragNorm) {
+          const dx = pt.nx - state.lastCamDragNorm.nx;
+          const dy = pt.ny - state.lastCamDragNorm.ny;
+          state.camNormCorners = state.camNormCorners.map((c) => ({
+            nx: Math.max(0.02, Math.min(0.98, c.nx + dx)),
+            ny: Math.max(0.02, Math.min(0.98, c.ny + dy)),
+          }));
+          state.lastCamDragNorm = pt;
+        }
+      }
+
+      function handleCamOverlayUp() {
+        state.draggingCamCornerIdx = -1;
+        state.draggingWholeCamBox = false;
+        state.lastCamDragNorm = null;
+      }
+
+      function runLiveTrackingLoop(timestamp) {
+        if (!state.cameraStream) return;
+
+        const video = dom.cameraVideo;
+        const overlay = dom.cameraOverlay;
+
+        if (video.readyState >= 2) {
+          const rect = overlay.getBoundingClientRect();
+          const w = Math.max(300, Math.round(rect.width * (window.devicePixelRatio || 1)));
+          const h = Math.max(400, Math.round(rect.height * (window.devicePixelRatio || 1)));
+          if (overlay.width !== w || overlay.height !== h) {
+            overlay.width = w;
+            overlay.height = h;
+          }
+
+          // Optional Auto-Track mode (off by default so manual box stays rock-steady)
+          if (dom.chkAutoTrack.checked && timestamp - state.lastTrackTime > 200) {
+            state.lastTrackTime = timestamp;
+            const tracked = detectRegistrationCorners(video, 480);
+            const lockedCount = tracked.filter((c) => c.locked).length;
+            if (lockedCount === 4) {
+              // Map video coordinates onto the object-cover viewfinder normalized space
+              const vRatio = video.videoWidth / video.videoHeight;
+              const oRatio = w / h;
+              state.camNormCorners = tracked.map((pt) => {
+                let nx = pt.x / video.videoWidth;
+                let ny = pt.y / video.videoHeight;
+                if (vRatio > oRatio) {
+                  const scale = vRatio / oRatio;
+                  nx = (nx - 0.5) * scale + 0.5;
+                } else {
+                  const scale = oRatio / vRatio;
+                  ny = (ny - 0.5) * scale + 0.5;
+                }
+                return {
+                  nx: Math.max(0.03, Math.min(0.97, nx)),
+                  ny: Math.max(0.03, Math.min(0.97, ny)),
+                };
+              });
+              dom.cameraTrackStatus.textContent = 'Auto-Tracked 4/4 Squares — Tap Capture!';
+              dom.cameraTrackStatus.className = 'px-3 py-1 rounded-full bg-emerald-950/90 text-emerald-300 text-[11px] font-bold backdrop-blur-sm border border-emerald-400 shadow';
+            } else {
+              dom.cameraTrackStatus.textContent = `Auto-Tracking (${lockedCount}/4 found) — or uncheck to drag manually`;
+              dom.cameraTrackStatus.className = 'px-3 py-1 rounded-full bg-black/80 text-amber-300 text-[11px] font-semibold backdrop-blur-sm border border-amber-500/40 shadow';
+            }
+          } else if (!dom.chkAutoTrack.checked) {
+            dom.cameraTrackStatus.textContent = 'Drag TL, TR, BR, BL onto the 4 outer black squares';
+            dom.cameraTrackStatus.className = 'px-3 py-1 rounded-full bg-black/80 text-emerald-300 text-[11px] font-semibold backdrop-blur-sm border border-emerald-500/40 shadow';
+          }
+
+          // Render the steady, draggable 4-corner polygon & handles on the viewfinder
+          const ctx = overlay.getContext('2d');
+          ctx.clearRect(0, 0, w, h);
+
+          const pts = state.camNormCorners.map((c) => ({ x: c.nx * w, y: c.ny * h }));
+
+          // Slightly dim outside the target quadrilateral
+          ctx.save();
+          ctx.fillStyle = 'rgba(2, 6, 23, 0.35)';
+          ctx.fillRect(0, 0, w, h);
+          ctx.globalCompositeOperation = 'destination-out';
+          ctx.beginPath();
+          ctx.moveTo(pts[0].x, pts[0].y);
+          ctx.lineTo(pts[1].x, pts[1].y);
+          ctx.lineTo(pts[2].x, pts[2].y);
+          ctx.lineTo(pts[3].x, pts[3].y);
+          ctx.closePath();
+          ctx.fill();
+          ctx.restore();
+
+          // Outer border connecting the 4 corners
+          ctx.save();
+          ctx.beginPath();
+          ctx.moveTo(pts[0].x, pts[0].y);
+          ctx.lineTo(pts[1].x, pts[1].y);
+          ctx.lineTo(pts[2].x, pts[2].y);
+          ctx.lineTo(pts[3].x, pts[3].y);
+          ctx.closePath();
+          ctx.lineWidth = 3;
+          ctx.strokeStyle = '#10b981';
+          ctx.stroke();
+
+          // Subtle internal 3-column & 2-block guide lines so you can visually verify bubble alignment live!
+          ctx.setLineDash([5, 5]);
+          ctx.lineWidth = 1.5;
+          ctx.strokeStyle = 'rgba(16, 185, 129, 0.55)';
+          [0.355, 0.656].forEach((colFrac) => {
+            const tx = pts[0].x + (pts[1].x - pts[0].x) * colFrac;
+            const ty = pts[0].y + (pts[1].y - pts[0].y) * colFrac;
+            const bx = pts[3].x + (pts[2].x - pts[3].x) * colFrac;
+            const by = pts[3].y + (pts[2].y - pts[3].y) * colFrac;
+            ctx.beginPath();
+            ctx.moveTo(tx, ty);
+            ctx.lineTo(bx, by);
+            ctx.stroke();
+          });
+          // Mid horizontal divider line
+          const mlx = (pts[0].x + pts[3].x) * 0.5;
+          const mly = (pts[0].y + pts[3].y) * 0.5;
+          const mrx = (pts[1].x + pts[2].x) * 0.5;
+          const mry = (pts[1].y + pts[2].y) * 0.5;
+          ctx.beginPath();
+          ctx.moveTo(mlx, mly);
+          ctx.lineTo(mrx, mry);
+          ctx.stroke();
+          ctx.setLineDash([]);
+
+          // Header Full Name & Class zone preview bar just above TL-TR
+          const nameTLx = pts[0].x + (pts[1].x - pts[0].x) * 0.048;
+          const nameTLy = pts[0].y - (pts[3].y - pts[0].y) * 0.032;
+          const nameTRx = pts[0].x + (pts[1].x - pts[0].x) * 0.645;
+          const nameTRy = pts[1].y - (pts[2].y - pts[1].y) * 0.032;
+          ctx.beginPath();
+          ctx.moveTo(nameTLx, nameTLy);
+          ctx.lineTo(nameTRx, nameTRy);
+          ctx.strokeStyle = '#818cf8';
+          ctx.lineWidth = 3;
+          ctx.stroke();
+
+          // Draggable circular/crosshair handles at TL, TR, BR, BL
+          const labels = ['TL', 'TR', 'BR', 'BL'];
+          const r = Math.max(16, w * 0.036);
+          pts.forEach((pt, idx) => {
+            const isDragging = idx === state.draggingCamCornerIdx;
+            ctx.beginPath();
+            ctx.arc(pt.x, pt.y, r, 0, Math.PI * 2);
+            ctx.fillStyle = isDragging ? 'rgba(245, 158, 11, 0.85)' : 'rgba(16, 185, 129, 0.45)';
+            ctx.fill();
+            ctx.lineWidth = 2.5;
+            ctx.strokeStyle = '#ffffff';
+            ctx.stroke();
+
+            // Inner precision crosshair
+            ctx.beginPath();
+            ctx.moveTo(pt.x - r * 0.55, pt.y);
+            ctx.lineTo(pt.x + r * 0.55, pt.y);
+            ctx.moveTo(pt.x, pt.y - r * 0.55);
+            ctx.lineTo(pt.x, pt.y + r * 0.55);
+            ctx.strokeStyle = '#ffffff';
+            ctx.lineWidth = 2;
+            ctx.stroke();
+
+            // Corner label
+            ctx.font = `bold ${Math.max(11, Math.round(w * 0.024))}px Inter, sans-serif`;
+            ctx.fillStyle = '#ffffff';
+            ctx.fillText(labels[idx], pt.x - r * 0.5, pt.y - r - 6);
+          });
+          ctx.restore();
+        }
+
+        state.trackingRafId = requestAnimationFrame(runLiveTrackingLoop);
+      }
+
+      async function startCamera() {
+        stopCamera();
+        try {
+          const stream = await navigator.mediaDevices.getUserMedia({
+            video: {
+              facingMode: { ideal: state.facingMode },
+              width: { ideal: 1920 },
+              height: { ideal: 2560 },
+            },
+            audio: false,
+          });
+          state.cameraStream = stream;
+          dom.cameraVideo.srcObject = stream;
+          state.trackingRafId = requestAnimationFrame(runLiveTrackingLoop);
+        } catch (err) {
+          console.error('Camera access error:', err);
+          showToast('Unable to access camera. Please allow camera permissions or use Upload Mode.', 'error');
+        }
+      }
+
+      function stopCamera() {
+        if (state.trackingRafId) {
+          cancelAnimationFrame(state.trackingRafId);
+          state.trackingRafId = null;
+        }
+        if (state.cameraStream) {
+          state.cameraStream.getTracks().forEach((t) => t.stop());
+          state.cameraStream = null;
+        }
+      }
+
+      async function captureFromCamera() {
+        const video = dom.cameraVideo;
+        if (!video.videoWidth || !video.videoHeight) {
+          showToast('Camera feed not ready yet.', 'warning');
+          return;
+        }
+
+        // Capture full high-res video frame
+        const capCanvas = document.createElement('canvas');
+        capCanvas.width = video.videoWidth;
+        capCanvas.height = video.videoHeight;
+        capCanvas.getContext('2d').drawImage(video, 0, 0);
+
+        // Convert the user's exact dragged viewfinder corners into native video pixel coordinates
+        // accounting for CSS `object-cover` aspect-ratio cropping!
+        const rect = dom.cameraOverlay.getBoundingClientRect();
+        const vRatio = video.videoWidth / video.videoHeight;
+        const oRatio = rect.width / rect.height;
+
+        const mappedCorners = state.camNormCorners.map((c) => {
+          let vx = c.nx;
+          let vy = c.ny;
+          if (vRatio > oRatio) {
+            const visibleWidthFrac = oRatio / vRatio;
+            vx = 0.5 + (c.nx - 0.5) * visibleWidthFrac;
+          } else {
+            const visibleHeightFrac = vRatio / oRatio;
+            vy = 0.5 + (c.ny - 0.5) * visibleHeightFrac;
+          }
+          return {
+            x: Math.max(0, Math.min(video.videoWidth, vx * video.videoWidth)),
+            y: Math.max(0, Math.min(video.videoHeight, vy * video.videoHeight)),
+            auto: false,
+            locked: true,
+          };
+        });
+
+        const dataUrl = capCanvas.toDataURL('image/jpeg', 0.95);
+        const img = await loadImageFromUrl(dataUrl);
+        state.currentImage = img;
+        state.corners = mappedCorners;
+        gradeCurrentSheet(true);
+        setWorkspaceView('graded');
+        showToast('Captured & graded using your exact corner box!', 'success');
       }
 
       function saveToLocalStorage() {
@@ -2040,34 +2332,34 @@
         });
 
         // File Input & Drag-and-Drop
-        dom.sheetFileInput.addEventListener('change', (e) => {
-          if (e.target.files && e.target.files.length > 0) {
-            processUploadedFiles(e.target.files);
-            e.target.value = '';
-          }
+        // Camera Buttons & Interactive Viewfinder Dragging
+        dom.btnResetCamBox.addEventListener('click', () => {
+          resetCameraBox();
+          showToast('Camera alignment box reset.', 'info');
         });
-
-        dom.dropZone.addEventListener('dragover', (e) => {
-          e.preventDefault();
-          dom.dropZone.classList.add('border-indigo-600', 'bg-indigo-100/70');
-        });
-        dom.dropZone.addEventListener('dragleave', () => {
-          dom.dropZone.classList.remove('border-indigo-600', 'bg-indigo-100/70');
-        });
-        dom.dropZone.addEventListener('drop', (e) => {
-          e.preventDefault();
-          dom.dropZone.classList.remove('border-indigo-600', 'bg-indigo-100/70');
-          if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
-            processUploadedFiles(e.dataTransfer.files);
-          }
-        });
-
-        // Camera Buttons
         dom.btnSwitchCamera.addEventListener('click', () => {
           state.facingMode = state.facingMode === 'environment' ? 'user' : 'environment';
           startCamera();
         });
         dom.btnCapturePhoto.addEventListener('click', captureFromCamera);
+
+        dom.cameraOverlay.addEventListener('mousedown', (e) => handleCamOverlayDown(e.clientX, e.clientY));
+        window.addEventListener('mousemove', (e) => handleCamOverlayMove(e.clientX, e.clientY));
+        window.addEventListener('mouseup', handleCamOverlayUp);
+
+        dom.cameraOverlay.addEventListener('touchstart', (e) => {
+          if (e.touches.length === 1) {
+            e.preventDefault();
+            handleCamOverlayDown(e.touches[0].clientX, e.touches[0].clientY);
+          }
+        }, { passive: false });
+        dom.cameraOverlay.addEventListener('touchmove', (e) => {
+          if (e.touches.length === 1 && (state.draggingCamCornerIdx !== -1 || state.draggingWholeCamBox)) {
+            e.preventDefault();
+            handleCamOverlayMove(e.touches[0].clientX, e.touches[0].clientY);
+          }
+        }, { passive: false });
+        window.addEventListener('touchend', handleCamOverlayUp);
 
         // Workspace Controls
         dom.btnViewGraded.addEventListener('click', () => setWorkspaceView('graded'));
