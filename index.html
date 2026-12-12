@@ -76,6 +76,7 @@
         <div>
           <div class="flex items-center gap-2">
             <h1 class="text-lg sm:text-xl font-bold tracking-tight">SnapGrade OMR</h1>
+            <span class="px-2 py-0.5 text-[11px] font-mono font-bold bg-emerald-500/25 text-emerald-300 rounded-full border border-emerald-400/40">v2.4</span>
             <span class="px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wider bg-indigo-500/30 text-indigo-200 rounded-full border border-indigo-400/30">65-Item (A–F)</span>
           </div>
           <p class="text-xs text-indigo-200/80 hidden sm:block">Optical Mark Recognition &amp; Student Name Snippet Recorder</p>
@@ -457,7 +458,7 @@
       <div id="print-report-area" class="p-6 overflow-y-auto bg-white text-slate-900 space-y-4">
         <div class="border-b-2 border-slate-800 pb-3 flex items-center justify-between">
           <div>
-            <h1 class="text-xl font-bold">SnapGrade OMR — Examination Score Sheet</h1>
+            <h1 class="text-xl font-bold">SnapGrade OMR <span class="text-sm font-mono font-normal text-slate-500">(v2.4)</span> — Examination Score Sheet</h1>
             <p class="text-xs text-slate-600" id="print-report-meta">65-Item Multiple Choice (A–F)</p>
           </div>
           <div class="text-right text-xs text-slate-600" id="print-report-date"></div>
@@ -931,14 +932,14 @@
           }
         }
 
-        // Partition square candidates across the entire frame (left/right halves, top/bottom halves)
+        // Partition square candidates into the 4 outer corner search zones (generous bounds for full-page camera framing)
         const tlPool = squares.filter((c) => c.nx < 0.50 && c.ny < 0.50);
         const trPool = squares.filter((c) => c.nx >= 0.50 && c.ny < 0.50);
         const brPool = squares.filter((c) => c.nx >= 0.50 && c.ny >= 0.50);
         const blPool = squares.filter((c) => c.nx < 0.50 && c.ny >= 0.50);
 
-        // Constellation matching: evaluate candidate 4-tuples using parallelogram geometry
-        // + 6-perimeter & inner square verification!
+        // Constellation matching: evaluate candidate 4-tuples using 1:1 outer square geometry
+        // plus inner 4-anchor verification so it never locks onto the narrow inner divider rectangle!
         let bestQuad = null;
         let bestScore = Infinity;
 
@@ -946,26 +947,26 @@
           for (const tl of tlPool) {
             for (const tr of trPool) {
               const topW = Math.hypot(tr.cx - tl.cx, tr.cy - tl.cy);
-              if (topW < srcW * 0.22) continue;
+              if (topW < srcW * 0.30) continue;
 
               for (const br of brPool) {
                 const rightH = Math.hypot(br.cx - tr.cx, br.cy - tr.cy);
-                if (rightH < srcH * 0.22) continue;
+                if (rightH < srcH * 0.25) continue;
 
                 for (const bl of blPool) {
                   const botW = Math.hypot(br.cx - bl.cx, br.cy - bl.cy);
                   const leftH = Math.hypot(bl.cx - tl.cx, bl.cy - tl.cy);
 
-                  // Ensure similar square sizes across the 4 corners (rejects tiny dots or huge logos)
-                  const areas = [tl.area, tr.area, br.area, bl.area];
-                  const minA = Math.min(...areas);
-                  const maxA = Math.max(...areas);
-                  if (maxA / Math.max(1, minA) > 3.2) continue;
+                  // Enforce true 1:1 outer square aspect ratio (rejects narrow inner divider rectangle!)
+                  const avgW = (topW + botW) * 0.5;
+                  const avgH = (leftH + rightH) * 0.5;
+                  const quadAspect = avgW / Math.max(1, avgH);
+                  if (quadAspect < 0.72 || quadAspect > 1.38) continue;
 
                   // Parallelogram consistency error (opposite edges must match closely)
                   const widthDiff = Math.abs(topW - botW) / Math.max(topW, botW);
                   const heightDiff = Math.abs(leftH - rightH) / Math.max(leftH, rightH);
-                  if (widthDiff > 0.22 || heightDiff > 0.22) continue;
+                  if (widthDiff > 0.16 || heightDiff > 0.16) continue;
 
                   // Parallelogram closure error: (tl + br) vs (tr + bl)
                   const mid1x = (tl.cx + br.cx) * 0.5;
@@ -973,10 +974,10 @@
                   const mid2x = (tr.cx + bl.cx) * 0.5;
                   const mid2y = (tr.cy + bl.cy) * 0.5;
                   const closureErr = Math.hypot(mid1x - mid2x, mid1y - mid2y) / topW;
-                  if (closureErr > 0.14) continue;
+                  if (closureErr > 0.09) continue;
 
-                  // Verify against the 6-perimeter mid-squares + 4 inner column-divider squares!
-                  let anchorMatches = 0;
+                  // Check how many of the 4 inner column-divider squares match this quad!
+                  let innerMatches = 0;
                   for (const anchor of SHEET_MAP.innerAnchors) {
                     const topX = tl.cx + anchor.nx * (tr.cx - tl.cx);
                     const topY = tl.cy + anchor.nx * (tr.cy - tl.cy);
@@ -985,21 +986,23 @@
                     const predX = topX + anchor.ny * (botX - topX);
                     const predY = topY + anchor.ny * (botY - topY);
 
-                    const tol = topW * 0.055;
+                    const tol = topW * 0.04;
                     const found = squares.some(
                       (s) => Math.hypot(s.cx - predX, s.cy - predY) <= tol
                     );
-                    if (found) anchorMatches++;
+                    if (found) innerMatches++;
                   }
 
-                  // Reward larger outer bounding spans (so inner divider squares aren't picked instead of outer corners)
-                  const spanBonus = (topW / srcW + leftH / srcH) * 0.55;
+                  // Prefer largest outer perimeter span & true 1:1 aspect ratio
+                  const spanBonus = (avgW / srcW) * 1.4;
+                  const aspectPenalty = Math.abs(1.0 - quadAspect) * 1.5;
 
                   const totalScore =
-                    closureErr * 3.5 +
-                    (widthDiff + heightDiff) * 1.8 -
-                    anchorMatches * 0.35 -
-                    spanBonus;
+                    closureErr * 4.0 +
+                    (widthDiff + heightDiff) * 2.0 +
+                    aspectPenalty -
+                    spanBonus -
+                    innerMatches * 0.30;
 
                   if (totalScore < bestScore) {
                     bestScore = totalScore;
