@@ -178,14 +178,14 @@
           <div class="bg-white p-2.5 rounded-xl border border-slate-200">
             <div class="flex items-center justify-between mb-1">
               <label for="threshold-slider" class="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">Shade Threshold</label>
-              <span id="threshold-value" class="text-xs font-mono font-bold text-indigo-600">42%</span>
+              <span id="threshold-value" class="text-xs font-mono font-bold text-indigo-600">38%</span>
             </div>
             <input
               id="threshold-slider"
               type="range"
               min="15"
               max="75"
-              value="42"
+              value="38"
               class="w-full accent-indigo-600 cursor-pointer"
             />
           </div>
@@ -317,7 +317,7 @@
 
           <!-- Canvas View Controls -->
           <div class="flex flex-wrap items-center justify-between gap-2 bg-slate-100 px-3.5 py-2 rounded-xl border border-slate-200">
-            <div class="flex items-center gap-2">
+            <div class="flex flex-wrap items-center gap-2">
               <button id="btn-view-graded" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-white text-slate-800 shadow-sm border border-slate-200 transition">
                 Graded Sheet Overlay
               </button>
@@ -327,6 +327,16 @@
               <button id="btn-auto-detect" class="px-3 py-1.5 rounded-lg text-xs font-semibold text-indigo-600 hover:bg-indigo-50 transition">
                 Auto-Realign
               </button>
+            </div>
+
+            <!-- Fine-Tune Grid Offset Nudge Controls -->
+            <div class="flex items-center gap-1 bg-white px-2 py-1 rounded-lg border border-slate-200 shadow-2xs">
+              <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400 mr-1">Grid Nudge:</span>
+              <button id="btn-nudge-left" title="Nudge grid left" class="w-6 h-6 rounded bg-slate-100 hover:bg-indigo-100 text-slate-700 hover:text-indigo-700 font-bold text-xs transition">←</button>
+              <button id="btn-nudge-right" title="Nudge grid right" class="w-6 h-6 rounded bg-slate-100 hover:bg-indigo-100 text-slate-700 hover:text-indigo-700 font-bold text-xs transition">→</button>
+              <button id="btn-nudge-up" title="Nudge grid up" class="w-6 h-6 rounded bg-slate-100 hover:bg-indigo-100 text-slate-700 hover:text-indigo-700 font-bold text-xs transition">↑</button>
+              <button id="btn-nudge-down" title="Nudge grid down" class="w-6 h-6 rounded bg-slate-100 hover:bg-indigo-100 text-slate-700 hover:text-indigo-700 font-bold text-xs transition">↓</button>
+              <button id="btn-nudge-reset" title="Reset grid offset" class="px-1.5 h-6 rounded text-[10px] font-mono font-semibold text-slate-500 hover:text-rose-600 transition">0,0</button>
             </div>
 
             <!-- Legend -->
@@ -480,10 +490,10 @@
       const CHOICES = ['A', 'B', 'C', 'D', 'E', 'F'];
 
       // Canonical normalized sheet size after perspective warp (bounded by the 4 outer black squares)
-      // Plus extra top margin (TOP_PAD) so the Full Name & Class boxes just above the top markers are preserved!
+      // Plus extra top margin (TOP_PAD) so the Full Name & Class boxes beside/above the top markers are preserved!
       const WARP_W = 1000;
-      const WARP_H = 1400;
-      const TOP_PAD = 110; // Pixels above the top-left & top-right registration squares
+      const WARP_H = 1000;
+      const TOP_PAD = 90; // Pixels above the top-left & top-right registration squares
       const FULL_H = WARP_H + TOP_PAD;
 
       // Sample 65-item key matching typical test keys
@@ -492,28 +502,37 @@
         'CBCBACCBBABCDCBCABACABCAA' + // 26-50
         'BBABABBBBABABBA';            // 51-65
 
-      // Coordinate specification relative to the 4 outer black registration squares [0..1, 0..1]:
-      // TL = (0,0), TR = (1,0), BL = (0,1), BR = (1,1)
+      // Calibrated coordinate specification relative to the 4 outer black registration squares [0..1, 0..1]:
+      // TL = (0,0) [image: (0.148, 0.258)], TR = (1,0) [image: (0.768, 0.258)]
+      // BL = (0,1) [image: (0.148, 0.878)], BR = (1,1) [image: (0.768, 0.878)]
       const SHEET_MAP = {
-        // Header boxes sitting slightly above the top-left & top-right registration squares
-        nameBox: { x1: 0.045, y1: -0.052, x2: 0.415, y2: 0.016 },
-        classBox: { x1: 0.430, y1: -0.052, x2: 0.655, y2: 0.016 },
+        // Header boxes sitting immediately beside/above the TL and TR outer registration squares
+        nameBox: { x1: 0.048, y1: -0.025, x2: 0.405, y2: 0.032 },
+        classBox: { x1: 0.435, y1: -0.025, x2: 0.645, y2: 0.032 },
 
-        // 3 Columns (x-range from bubble A center to bubble F center)
-        columns: [
-          { startItemUpper: 1, countUpper: 11, startItemLower: 12, countLower: 11, xA: 0.118, xF: 0.302 },
-          { startItemUpper: 23, countUpper: 11, startItemLower: 34, countLower: 11, xA: 0.428, xF: 0.612 },
-          { startItemUpper: 45, countUpper: 11, startItemLower: 56, countLower: 10, xA: 0.738, xF: 0.922 },
+        // 4 Inner column-divider black squares used for constellation verification
+        innerAnchors: [
+          { nx: 0.355, ny: 0.105 },
+          { nx: 0.656, ny: 0.105 },
+          { nx: 0.355, ny: 0.547 },
+          { nx: 0.656, ny: 0.547 },
         ],
 
-        // Vertical row centers (11 rows in upper block, 11 rows in lower block)
-        upperYStart: 0.123,
-        upperYEnd: 0.453,
-        lowerYStart: 0.543,
-        lowerYEnd: 0.873,
+        // 3 Columns (calibrated X centers of Bubble A and Bubble F relative to TL..TR width)
+        columns: [
+          { startItemUpper: 1, countUpper: 11, startItemLower: 12, countLower: 11, xA: 0.106, xF: 0.302 },
+          { startItemUpper: 23, countUpper: 11, startItemLower: 34, countLower: 11, xA: 0.408, xF: 0.604 },
+          { startItemUpper: 45, countUpper: 11, startItemLower: 56, countLower: 10, xA: 0.710, xF: 0.906 },
+        ],
+
+        // Calibrated vertical row centers (relative to TL..BL height)
+        upperYStart: 0.144,
+        upperYEnd: 0.484,
+        lowerYStart: 0.585,
+        lowerYEnd: 0.925,
 
         // Bubble radius in canonical WARP_W units
-        bubbleRadius: 13.5,
+        bubbleRadius: 14.5,
       };
 
       // =========================================================================
@@ -522,7 +541,9 @@
       const state = {
         answerKey: Array(TOTAL_ITEMS).fill(''),
         pointsPerItem: 1,
-        thresholdPercent: 42,
+        thresholdPercent: 38,
+        gridOffsetX: 0,
+        gridOffsetY: 0,
         records: [],
         // Current active image & corner state
         currentImage: null,
@@ -574,6 +595,11 @@
         btnViewGraded: document.getElementById('btn-view-graded'),
         btnViewCorners: document.getElementById('btn-view-corners'),
         btnAutoDetect: document.getElementById('btn-auto-detect'),
+        btnNudgeLeft: document.getElementById('btn-nudge-left'),
+        btnNudgeRight: document.getElementById('btn-nudge-right'),
+        btnNudgeUp: document.getElementById('btn-nudge-up'),
+        btnNudgeDown: document.getElementById('btn-nudge-down'),
+        btnNudgeReset: document.getElementById('btn-nudge-reset'),
         gradedCanvas: document.getElementById('graded-canvas'),
         cornerCanvas: document.getElementById('corner-canvas'),
         cornerHelpText: document.getElementById('corner-help-text'),
@@ -658,7 +684,6 @@
               dom.thresholdValue.textContent = `${parsed.thresholdPercent}%`;
             }
           } else {
-            // Default to sample key on first visit so teacher can immediately test
             applyKeyString(SAMPLE_KEY_STRING, false);
           }
 
@@ -727,7 +752,6 @@
         const cleaned = rawStr.toUpperCase().trim();
         if (!cleaned) return;
 
-        // Check if formatted like "1:B, 2:C" or plain sequence "BCDCAB..."
         const pairMatches = [...cleaned.matchAll(/(\d{1,2})\s*[:=\-]\s*([A-F])/g)];
         if (pairMatches.length > 0) {
           pairMatches.forEach((m) => {
@@ -763,16 +787,16 @@
       }
 
       // =========================================================================
-      // 6. COMPUTER VISION ENGINE: REGISTRATION SQUARE DETECTION & PERSPECTIVE WARP
+      // 6. COMPUTER VISION ENGINE: 8-ANCHOR CONSTELLATION & PERSPECTIVE WARP
       // =========================================================================
 
       /**
-       * Automatically locates the 4 outer black registration squares on the 65-item ZipGrade form.
-       * Uses adaptive integral-image thresholding + 4-connected component labeling filtered by
-       * squareness, area, and expected corner quadrants.
+       * Automatically locates the 4 outer black registration squares on the CMU GEE 13
+       * 65-item ZipGrade form using adaptive integral-image thresholding + connected-component
+       * square filtering + 8-anchor parallelogram constellation matching.
        */
       function detectRegistrationCorners(img) {
-        const maxDim = 900;
+        const maxDim = 960;
         const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
         const w = Math.round(img.width * scale);
         const h = Math.round(img.height * scale);
@@ -786,7 +810,6 @@
         const imgData = ctx.getImageData(0, 0, w, h).data;
         const gray = new Uint8Array(w * h);
         for (let i = 0, p = 0; i < imgData.length; i += 4, p++) {
-          // Luminance grayscale
           gray[p] = (imgData[i] * 77 + imgData[i + 1] * 150 + imgData[i + 2] * 29) >> 8;
         }
 
@@ -800,9 +823,9 @@
           }
         }
 
-        // Adaptive threshold: pixel is "dark" if significantly darker than local neighborhood
+        // Adaptive threshold: pixel is dark if significantly darker than local neighborhood
         const binary = new Uint8Array(w * h);
-        const radius = Math.max(12, Math.round(Math.min(w, h) * 0.035));
+        const radius = Math.max(12, Math.round(Math.min(w, h) * 0.032));
         for (let y = 0; y < h; y++) {
           const y1 = Math.max(0, y - radius);
           const y2 = Math.min(h - 1, y + radius);
@@ -817,20 +840,20 @@
               integral[y1 * (w + 1) + x1];
             const localMean = sum / count;
             const val = gray[y * w + x];
-            // Must be both locally darker and reasonably dark overall (< 165)
             if (val < localMean * 0.72 && val < 165) {
               binary[y * w + x] = 1;
             }
           }
         }
 
-        // Connected Component Labeling (BFS) to find solid dark square markers
+        // Connected Component Labeling (BFS) to extract solid square markers
+        // Excludes horizontal timing bars on left margin (which have aspect > 1.6)
         const visited = new Uint8Array(w * h);
-        const candidates = [];
+        const squares = [];
         const queue = new Int32Array(w * h);
 
-        const minArea = (w * h) * 0.00012; // ~0.012% of image area
-        const maxArea = (w * h) * 0.0045;  // ~0.45% of image area
+        const minArea = (w * h) * 0.00010;
+        const maxArea = (w * h) * 0.0040;
 
         for (let y = 2; y < h - 2; y++) {
           for (let x = 2; x < w - 2; x++) {
@@ -857,7 +880,6 @@
                 if (cy < minY) minY = cy;
                 if (cy > maxY) maxY = cy;
 
-                // 4-neighbors
                 if (cx > 0 && binary[curr - 1] && !visited[curr - 1]) {
                   visited[curr - 1] = 1;
                   queue[tail++] = curr - 1;
@@ -882,9 +904,9 @@
                 const aspect = bw / bh;
                 const fillRatio = area / (bw * bh);
 
-                // Registration squares have aspect ratio near 1.0 and high solid fill (> 0.65)
-                if (aspect >= 0.68 && aspect <= 1.45 && fillRatio >= 0.65) {
-                  candidates.push({
+                // Strict squareness filter: rejects horizontal left-margin timing bars & text
+                if (aspect >= 0.72 && aspect <= 1.38 && fillRatio >= 0.70) {
+                  squares.push({
                     cx: (sumX / area) / scale,
                     cy: (sumY / area) / scale,
                     nx: (sumX / area) / w,
@@ -898,41 +920,126 @@
           }
         }
 
-        // Expected normalized positions of the 4 outer black squares on the ZipGrade sheet:
-        // TL: (~0.145, ~0.258), TR: (~0.768, ~0.258), BR: (~0.768, ~0.878), BL: (~0.145, ~0.878)
-        // We search within generous windows around each quadrant so slightly cropped or tilted photos still match!
-        const targets = [
-          { name: 'TL', tx: 0.16, ty: 0.25, minX: 0.02, maxX: 0.35, minY: 0.08, maxY: 0.42 },
-          { name: 'TR', tx: 0.78, ty: 0.25, minX: 0.62, maxX: 0.98, minY: 0.08, maxY: 0.42 },
-          { name: 'BR', tx: 0.78, ty: 0.88, minX: 0.62, maxX: 0.98, minY: 0.68, maxY: 0.98 },
-          { name: 'BL', tx: 0.16, ty: 0.88, minX: 0.02, maxX: 0.35, minY: 0.68, maxY: 0.98 },
-        ];
+        // Partition square candidates into the 4 outer corner search zones
+        // Calibrated positions: TL=(0.148, 0.258), TR=(0.768, 0.258), BR=(0.768, 0.878), BL=(0.148, 0.878)
+        const tlPool = squares.filter((c) => c.nx >= 0.03 && c.nx <= 0.30 && c.ny >= 0.10 && c.ny <= 0.42);
+        const trPool = squares.filter((c) => c.nx >= 0.62 && c.nx <= 0.96 && c.ny >= 0.10 && c.ny <= 0.42);
+        const brPool = squares.filter((c) => c.nx >= 0.62 && c.nx <= 0.96 && c.ny >= 0.70 && c.ny <= 0.98);
+        const blPool = squares.filter((c) => c.nx >= 0.03 && c.nx <= 0.30 && c.ny >= 0.70 && c.ny <= 0.98);
 
-        const detected = targets.map((t) => {
-          let best = null;
-          let bestScore = Infinity;
+        // Constellation matching: evaluate candidate 4-tuples using parallelogram geometry
+        // plus inner 4-anchor verification!
+        let bestQuad = null;
+        let bestScore = Infinity;
 
-          for (const c of candidates) {
-            if (c.nx >= t.minX && c.nx <= t.maxX && c.ny >= t.minY && c.ny <= t.maxY) {
-              const dist = Math.hypot(c.nx - t.tx, c.ny - t.ty);
-              // Prefer candidates closest to expected position with solid squareness
-              const score = dist - c.fillRatio * 0.05;
-              if (score < bestScore) {
-                bestScore = score;
-                best = c;
+        if (tlPool.length > 0 && trPool.length > 0 && brPool.length > 0 && blPool.length > 0) {
+          for (const tl of tlPool) {
+            for (const tr of trPool) {
+              const topW = Math.hypot(tr.cx - tl.cx, tr.cy - tl.cy);
+              if (topW < img.width * 0.35) continue;
+
+              for (const br of brPool) {
+                const rightH = Math.hypot(br.cx - tr.cx, br.cy - tr.cy);
+                if (rightH < img.height * 0.35) continue;
+
+                for (const bl of blPool) {
+                  const botW = Math.hypot(br.cx - bl.cx, br.cy - bl.cy);
+                  const leftH = Math.hypot(bl.cx - tl.cx, bl.cy - tl.cy);
+
+                  // Parallelogram consistency error (opposite edges must match closely)
+                  const widthDiff = Math.abs(topW - botW) / Math.max(topW, botW);
+                  const heightDiff = Math.abs(leftH - rightH) / Math.max(leftH, rightH);
+                  if (widthDiff > 0.15 || heightDiff > 0.15) continue;
+
+                  // Parallelogram closure error: (tl + br) vs (tr + bl)
+                  const mid1x = (tl.cx + br.cx) * 0.5;
+                  const mid1y = (tl.cy + br.cy) * 0.5;
+                  const mid2x = (tr.cx + bl.cx) * 0.5;
+                  const mid2y = (tr.cy + bl.cy) * 0.5;
+                  const closureErr = Math.hypot(mid1x - mid2x, mid1y - mid2y) / topW;
+                  if (closureErr > 0.08) continue;
+
+                  // Check how many of the 4 inner column-divider squares match this quad!
+                  let innerMatches = 0;
+                  for (const anchor of SHEET_MAP.innerAnchors) {
+                    // Bilinear interpolation inside candidate quad
+                    const topX = tl.cx + anchor.nx * (tr.cx - tl.cx);
+                    const topY = tl.cy + anchor.nx * (tr.cy - tl.cy);
+                    const botX = bl.cx + anchor.nx * (br.cx - bl.cx);
+                    const botY = bl.cy + anchor.nx * (br.cy - bl.cy);
+                    const predX = topX + anchor.ny * (botX - topX);
+                    const predY = topY + anchor.ny * (botY - topY);
+
+                    const tol = topW * 0.032;
+                    const found = squares.some(
+                      (s) => Math.hypot(s.cx - predX, s.cy - predY) <= tol
+                    );
+                    if (found) innerMatches++;
+                  }
+
+                  // Prior proximity to canonical CMU GEE 13 image coordinates
+                  const priorDist =
+                    Math.hypot(tl.nx - 0.148, tl.ny - 0.258) +
+                    Math.hypot(tr.nx - 0.768, tr.ny - 0.258) +
+                    Math.hypot(br.nx - 0.768, br.ny - 0.878) +
+                    Math.hypot(bl.nx - 0.148, bl.ny - 0.878);
+
+                  const totalScore =
+                    closureErr * 4.0 +
+                    (widthDiff + heightDiff) * 2.0 +
+                    priorDist * 0.6 -
+                    innerMatches * 0.25;
+
+                  if (totalScore < bestScore) {
+                    bestScore = totalScore;
+                    bestQuad = [
+                      { x: tl.cx, y: tl.cy, auto: true },
+                      { x: tr.cx, y: tr.cy, auto: true },
+                      { x: br.cx, y: br.cy, auto: true },
+                      { x: bl.cx, y: bl.cy, auto: true },
+                    ];
+                  }
+                }
               }
             }
           }
+        }
 
-          if (best) {
-            return { x: best.cx, y: best.cy, auto: true };
+        if (bestQuad) {
+          return bestQuad;
+        }
+
+        // Fallback: pick closest individual candidate in each quadrant, and reconstruct any missing 4th corner
+        const pickClosest = (pool, tx, ty) => {
+          let best = null;
+          let minD = Infinity;
+          for (const c of pool) {
+            const d = Math.hypot(c.nx - tx, c.ny - ty);
+            if (d < minD) {
+              minD = d;
+              best = c;
+            }
           }
-          // Fallback to default proportion if obscured
-          return { x: t.tx * img.width, y: t.ty * img.height, auto: false };
-        });
+          return best ? { x: best.cx, y: best.cy, auto: true } : null;
+        };
 
-        // Sanity check: if TL and TR were found, refine BL/BR alignment if one was missed
-        return detected;
+        let tl = pickClosest(tlPool, 0.148, 0.258);
+        let tr = pickClosest(trPool, 0.768, 0.258);
+        let br = pickClosest(brPool, 0.768, 0.878);
+        let bl = pickClosest(blPool, 0.148, 0.878);
+
+        // Parallelogram 4th-corner reconstruction if 3 of 4 were found
+        if (tl && tr && bl && !br) br = { x: tr.x + bl.x - tl.x, y: tr.y + bl.y - tl.y, auto: true };
+        if (tl && tr && br && !bl) bl = { x: tl.x + br.x - tr.x, y: tl.y + br.y - tr.y, auto: true };
+        if (tl && bl && br && !tr) tr = { x: tl.x + br.x - bl.x, y: tl.y + br.y - bl.y, auto: true };
+        if (tr && bl && br && !tl) tl = { x: tr.x + bl.x - br.x, y: tr.y + bl.y - br.y, auto: true };
+
+        return [
+          tl || { x: 0.148 * img.width, y: 0.258 * img.height, auto: false },
+          tr || { x: 0.768 * img.width, y: 0.258 * img.height, auto: false },
+          br || { x: 0.768 * img.width, y: 0.878 * img.height, auto: false },
+          bl || { x: 0.148 * img.width, y: 0.878 * img.height, auto: false },
+        ];
       }
 
       /**
@@ -1110,17 +1217,17 @@
         });
         ctx.restore();
 
-        // Build coordinates for all 65 items
+        // Build coordinates for all 65 items (incorporating any user fine-tune grid nudge)
         const itemCoords = [];
         SHEET_MAP.columns.forEach((col) => {
           // Upper block (11 rows)
           for (let r = 0; r < col.countUpper; r++) {
             const itemNum = col.startItemUpper + r;
             const ny = SHEET_MAP.upperYStart + (r / 10) * (SHEET_MAP.upperYEnd - SHEET_MAP.upperYStart);
-            const cy = TOP_PAD + ny * WARP_H;
+            const cy = TOP_PAD + ny * WARP_H + state.gridOffsetY;
             const bubbles = CHOICES.map((choice, cIdx) => {
               const nx = col.xA + (cIdx / 5) * (col.xF - col.xA);
-              return { choice, cx: nx * WARP_W, cy };
+              return { choice, cx: nx * WARP_W + state.gridOffsetX, cy };
             });
             itemCoords.push({ itemNum, bubbles });
           }
@@ -1129,10 +1236,10 @@
           for (let r = 0; r < col.countLower; r++) {
             const itemNum = col.startItemLower + r;
             const ny = SHEET_MAP.lowerYStart + (r / 10) * (SHEET_MAP.lowerYEnd - SHEET_MAP.lowerYStart);
-            const cy = TOP_PAD + ny * WARP_H;
+            const cy = TOP_PAD + ny * WARP_H + state.gridOffsetY;
             const bubbles = CHOICES.map((choice, cIdx) => {
               const nx = col.xA + (cIdx / 5) * (col.xF - col.xA);
-              return { choice, cx: nx * WARP_W, cy };
+              return { choice, cx: nx * WARP_W + state.gridOffsetX, cy };
             });
             itemCoords.push({ itemNum, bubbles });
           }
@@ -1141,7 +1248,8 @@
         itemCoords.sort((a, b) => a.itemNum - b.itemNum);
 
         const radius = SHEET_MAP.bubbleRadius;
-        const innerR = radius * 0.78;
+        // Core radius focuses on the interior where pencil/pen fill is solid, ignoring the outer printed ring
+        const coreR = radius * 0.68;
         const thresholdRatio = state.thresholdPercent / 100;
 
         let correctCount = 0;
@@ -1158,7 +1266,7 @@
           const minX = Math.max(0, Math.round(item.bubbles[0].cx - radius * 1.8));
           const maxX = Math.min(WARP_W - 1, Math.round(item.bubbles[5].cx + radius * 1.8));
           const sampleVals = [];
-          for (let sy = Math.max(0, rowY - 18); sy <= Math.min(FULL_H - 1, rowY + 18); sy += 3) {
+          for (let sy = Math.max(0, rowY - 16); sy <= Math.min(FULL_H - 1, rowY + 16); sy += 3) {
             for (let sx = minX; sx <= maxX; sx += 4) {
               sampleVals.push(gray[sy * WARP_W + sx]);
             }
@@ -1166,23 +1274,23 @@
           sampleVals.sort((a, b) => a - b);
           // 82nd percentile represents clean unshaded paper brightness in that row
           const paperWhite = sampleVals[Math.floor(sampleVals.length * 0.82)] || 235;
-          const darkCutoff = paperWhite * 0.74;
+          const darkCutoff = paperWhite * 0.76;
 
-          // Measure darkness fill ratio inside each of the 6 bubbles (A-F)
+          // Measure center-core darkness inside each of the 6 bubbles (A-F)
           const bubbleMetrics = item.bubbles.map((b) => {
             let totalPx = 0;
             let darkPx = 0;
             let intensitySum = 0;
 
-            const x0 = Math.max(0, Math.floor(b.cx - innerR));
-            const x1 = Math.min(WARP_W - 1, Math.ceil(b.cx + innerR));
-            const y0 = Math.max(0, Math.floor(b.cy - innerR));
-            const y1 = Math.min(FULL_H - 1, Math.ceil(b.cy + innerR));
+            const x0 = Math.max(0, Math.floor(b.cx - coreR));
+            const x1 = Math.min(WARP_W - 1, Math.ceil(b.cx + coreR));
+            const y0 = Math.max(0, Math.floor(b.cy - coreR));
+            const y1 = Math.min(FULL_H - 1, Math.ceil(b.cy + coreR));
 
             for (let py = y0; py <= y1; py++) {
               for (let px = x0; px <= x1; px++) {
                 const dist = Math.hypot(px - b.cx, py - b.cy);
-                if (dist <= innerR) {
+                if (dist <= coreR) {
                   totalPx++;
                   const g = gray[py * WARP_W + px];
                   if (g < darkCutoff) {
@@ -1195,14 +1303,19 @@
 
             const fillRatio = totalPx > 0 ? darkPx / totalPx : 0;
             const avgDarkness = totalPx > 0 ? intensitySum / totalPx : 0;
-            // Combined score accounts for solid pencil/pen fill and crispness
-            const score = fillRatio * 0.75 + avgDarkness * 0.35;
-            return { ...b, fillRatio, score };
+            const rawScore = fillRatio * 0.72 + avgDarkness * 0.38;
+            return { ...b, fillRatio, rawScore };
+          });
+
+          // Subtract baseline faintness of the lightest bubble in the same 6-bubble row
+          // so printed letters (A-F) or uneven phone shadows cancel out cleanly
+          const minRowScore = Math.min(...bubbleMetrics.map((m) => m.rawScore));
+          bubbleMetrics.forEach((m) => {
+            m.score = Math.max(0, m.rawScore - minRowScore * 0.65);
           });
 
           // Determine shaded bubble(s)
           const shaded = bubbleMetrics.filter((m) => m.score >= thresholdRatio);
-          // Sort descending by darkness
           shaded.sort((a, b) => b.score - a.score);
 
           let studentChoice = '';
@@ -1211,8 +1324,8 @@
           if (shaded.length === 1) {
             studentChoice = shaded[0].choice;
           } else if (shaded.length > 1) {
-            // If top mark is substantially darker than a faint stray smudge, accept top mark
-            if (shaded[0].score - shaded[1].score > 0.22) {
+            // If top mark is substantially darker than an erased smudge, accept top mark
+            if (shaded[0].score - shaded[1].score > 0.20) {
               studentChoice = shaded[0].choice;
             } else {
               studentChoice = shaded.map((s) => s.choice).join('/');
@@ -1893,9 +2006,34 @@
         dom.btnViewCorners.addEventListener('click', () => setWorkspaceView('corners'));
         dom.btnAutoDetect.addEventListener('click', () => {
           if (!state.currentImage) return;
+          state.gridOffsetX = 0;
+          state.gridOffsetY = 0;
+          dom.btnNudgeReset.textContent = '0,0';
           state.corners = detectRegistrationCorners(state.currentImage);
           gradeCurrentSheet(false);
-          showToast('Re-detected registration markers.', 'info');
+          showToast('Re-detected 8-anchor registration markers.', 'info');
+        });
+
+        // Grid Offset Nudge Controls
+        const applyGridNudge = (dx, dy) => {
+          state.gridOffsetX += dx;
+          state.gridOffsetY += dy;
+          dom.btnNudgeReset.textContent = `${state.gridOffsetX},${state.gridOffsetY}`;
+          if (state.currentImage && state.corners) {
+            gradeCurrentSheet(false);
+          }
+        };
+        dom.btnNudgeLeft.addEventListener('click', () => applyGridNudge(-2, 0));
+        dom.btnNudgeRight.addEventListener('click', () => applyGridNudge(2, 0));
+        dom.btnNudgeUp.addEventListener('click', () => applyGridNudge(0, -2));
+        dom.btnNudgeDown.addEventListener('click', () => applyGridNudge(0, 2));
+        dom.btnNudgeReset.addEventListener('click', () => {
+          state.gridOffsetX = 0;
+          state.gridOffsetY = 0;
+          dom.btnNudgeReset.textContent = '0,0';
+          if (state.currentImage && state.corners) {
+            gradeCurrentSheet(false);
+          }
         });
 
         dom.btnRecordCurrent.addEventListener('click', () => {
