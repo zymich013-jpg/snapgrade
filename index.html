@@ -517,6 +517,9 @@
           { nx: 0.656, ny: 0.105 },
           { nx: 0.355, ny: 0.547 },
           { nx: 0.656, ny: 0.547 },
+          // Mid-left and mid-right perimeter squares (making 6 perimeter squares total)
+          { nx: 0.000, ny: 0.500 },
+          { nx: 1.000, ny: 0.500 },
         ],
 
         // 3 Columns (calibrated X centers of Bubble A and Bubble F relative to TL..TR width)
@@ -800,9 +803,8 @@
       // =========================================================================
 
       /**
-       * Automatically locates the 4 outer black registration squares on the CMU GEE 13
-       * 65-item ZipGrade form using adaptive integral-image thresholding + connected-component
-       * square filtering + 8-anchor parallelogram constellation matching.
+       * Automatically locates the 4 outer corner squares (and verifies against the 6 perimeter
+       * + 4 inner squares) on the CMU GEE 13 65-item ZipGrade form across the entire camera frame.
        */
       function detectRegistrationCorners(img, maxDimOverride = 960) {
         const srcW = img.videoWidth || img.width;
@@ -833,9 +835,9 @@
           }
         }
 
-        // Adaptive threshold: pixel is dark if significantly darker than local neighborhood
+        // Adaptive threshold tuned for both flatbed scans and phone camera lighting
         const binary = new Uint8Array(w * h);
-        const radius = Math.max(12, Math.round(Math.min(w, h) * 0.032));
+        const radius = Math.max(14, Math.round(Math.min(w, h) * 0.04));
         for (let y = 0; y < h; y++) {
           const y1 = Math.max(0, y - radius);
           const y2 = Math.min(h - 1, y + radius);
@@ -850,20 +852,19 @@
               integral[y1 * (w + 1) + x1];
             const localMean = sum / count;
             const val = gray[y * w + x];
-            if (val < localMean * 0.72 && val < 165) {
+            if (val < localMean * 0.78 && val < 185) {
               binary[y * w + x] = 1;
             }
           }
         }
 
         // Connected Component Labeling (BFS) to extract solid square markers
-        // Excludes horizontal timing bars on left margin (which have aspect > 1.6)
         const visited = new Uint8Array(w * h);
         const squares = [];
         const queue = new Int32Array(w * h);
 
-        const minArea = (w * h) * 0.00010;
-        const maxArea = (w * h) * 0.0040;
+        const minArea = (w * h) * 0.000045;
+        const maxArea = (w * h) * 0.0085;
 
         for (let y = 2; y < h - 2; y++) {
           for (let x = 2; x < w - 2; x++) {
@@ -914,8 +915,8 @@
                 const aspect = bw / bh;
                 const fillRatio = area / (bw * bh);
 
-                // Strict squareness filter: rejects horizontal left-margin timing bars & text
-                if (aspect >= 0.72 && aspect <= 1.38 && fillRatio >= 0.70) {
+                // Tolerant squareness filter for angled phone shots (rejects horizontal timing bars)
+                if (aspect >= 0.60 && aspect <= 1.60 && fillRatio >= 0.58) {
                   squares.push({
                     cx: (sumX / area) / scale,
                     cy: (sumY / area) / scale,
@@ -930,15 +931,14 @@
           }
         }
 
-        // Partition square candidates into the 4 outer corner search zones
-        // Partition square candidates into the 4 outer corner search zones (generous bounds for full-page camera framing)
-        const tlPool = squares.filter((c) => c.nx >= 0.02 && c.nx <= 0.42 && c.ny >= 0.04 && c.ny <= 0.48);
-        const trPool = squares.filter((c) => c.nx >= 0.55 && c.nx <= 0.98 && c.ny >= 0.04 && c.ny <= 0.48);
-        const brPool = squares.filter((c) => c.nx >= 0.55 && c.nx <= 0.98 && c.ny >= 0.52 && c.ny <= 0.98);
-        const blPool = squares.filter((c) => c.nx >= 0.02 && c.nx <= 0.42 && c.ny >= 0.52 && c.ny <= 0.98);
+        // Partition square candidates across the entire frame (left/right halves, top/bottom halves)
+        const tlPool = squares.filter((c) => c.nx < 0.50 && c.ny < 0.50);
+        const trPool = squares.filter((c) => c.nx >= 0.50 && c.ny < 0.50);
+        const brPool = squares.filter((c) => c.nx >= 0.50 && c.ny >= 0.50);
+        const blPool = squares.filter((c) => c.nx < 0.50 && c.ny >= 0.50);
 
         // Constellation matching: evaluate candidate 4-tuples using parallelogram geometry
-        // plus inner 4-anchor verification!
+        // + 6-perimeter & inner square verification!
         let bestQuad = null;
         let bestScore = Infinity;
 
@@ -946,20 +946,26 @@
           for (const tl of tlPool) {
             for (const tr of trPool) {
               const topW = Math.hypot(tr.cx - tl.cx, tr.cy - tl.cy);
-              if (topW < srcW * 0.28) continue;
+              if (topW < srcW * 0.22) continue;
 
               for (const br of brPool) {
                 const rightH = Math.hypot(br.cx - tr.cx, br.cy - tr.cy);
-                if (rightH < srcH * 0.28) continue;
+                if (rightH < srcH * 0.22) continue;
 
                 for (const bl of blPool) {
                   const botW = Math.hypot(br.cx - bl.cx, br.cy - bl.cy);
                   const leftH = Math.hypot(bl.cx - tl.cx, bl.cy - tl.cy);
 
+                  // Ensure similar square sizes across the 4 corners (rejects tiny dots or huge logos)
+                  const areas = [tl.area, tr.area, br.area, bl.area];
+                  const minA = Math.min(...areas);
+                  const maxA = Math.max(...areas);
+                  if (maxA / Math.max(1, minA) > 3.2) continue;
+
                   // Parallelogram consistency error (opposite edges must match closely)
                   const widthDiff = Math.abs(topW - botW) / Math.max(topW, botW);
                   const heightDiff = Math.abs(leftH - rightH) / Math.max(leftH, rightH);
-                  if (widthDiff > 0.16 || heightDiff > 0.16) continue;
+                  if (widthDiff > 0.22 || heightDiff > 0.22) continue;
 
                   // Parallelogram closure error: (tl + br) vs (tr + bl)
                   const mid1x = (tl.cx + br.cx) * 0.5;
@@ -967,12 +973,11 @@
                   const mid2x = (tr.cx + bl.cx) * 0.5;
                   const mid2y = (tr.cy + bl.cy) * 0.5;
                   const closureErr = Math.hypot(mid1x - mid2x, mid1y - mid2y) / topW;
-                  if (closureErr > 0.09) continue;
+                  if (closureErr > 0.14) continue;
 
-                  // Check how many of the 4 inner column-divider squares match this quad!
-                  let innerMatches = 0;
+                  // Verify against the 6-perimeter mid-squares + 4 inner column-divider squares!
+                  let anchorMatches = 0;
                   for (const anchor of SHEET_MAP.innerAnchors) {
-                    // Bilinear interpolation inside candidate quad
                     const topX = tl.cx + anchor.nx * (tr.cx - tl.cx);
                     const topY = tl.cy + anchor.nx * (tr.cy - tl.cy);
                     const botX = bl.cx + anchor.nx * (br.cx - bl.cx);
@@ -980,25 +985,21 @@
                     const predX = topX + anchor.ny * (botX - topX);
                     const predY = topY + anchor.ny * (botY - topY);
 
-                    const tol = topW * 0.035;
+                    const tol = topW * 0.055;
                     const found = squares.some(
                       (s) => Math.hypot(s.cx - predX, s.cy - predY) <= tol
                     );
-                    if (found) innerMatches++;
+                    if (found) anchorMatches++;
                   }
 
-                  // Prior proximity to canonical CMU GEE 13 image coordinates
-                  const priorDist =
-                    Math.hypot(tl.nx - 0.148, tl.ny - 0.258) +
-                    Math.hypot(tr.nx - 0.768, tr.ny - 0.258) +
-                    Math.hypot(br.nx - 0.768, br.ny - 0.878) +
-                    Math.hypot(bl.nx - 0.148, bl.ny - 0.878);
+                  // Reward larger outer bounding spans (so inner divider squares aren't picked instead of outer corners)
+                  const spanBonus = (topW / srcW + leftH / srcH) * 0.55;
 
                   const totalScore =
-                    closureErr * 4.0 +
-                    (widthDiff + heightDiff) * 2.0 +
-                    priorDist * 0.45 -
-                    innerMatches * 0.28;
+                    closureErr * 3.5 +
+                    (widthDiff + heightDiff) * 1.8 -
+                    anchorMatches * 0.35 -
+                    spanBonus;
 
                   if (totalScore < bestScore) {
                     bestScore = totalScore;
@@ -1019,29 +1020,29 @@
           return bestQuad;
         }
 
-        // Fallback: pick closest individual candidate in each quadrant, and reconstruct any missing 4th corner
-        const pickClosest = (pool, tx, ty) => {
+        // Fallback: pick outermost square candidate in each quadrant, and reconstruct any missing 4th corner
+        const pickOutermost = (pool, cornerScoreFn) => {
           let best = null;
-          let minD = Infinity;
+          let bestVal = -Infinity;
           for (const c of pool) {
-            const d = Math.hypot(c.nx - tx, c.ny - ty);
-            if (d < minD) {
-              minD = d;
+            const val = cornerScoreFn(c) + c.fillRatio * 0.2;
+            if (val > bestVal) {
+              bestVal = val;
               best = c;
             }
           }
           return best ? { x: best.cx, y: best.cy, auto: true, locked: true } : null;
         };
 
-        let tl = pickClosest(tlPool, 0.148, 0.258);
-        let tr = pickClosest(trPool, 0.768, 0.258);
-        let br = pickClosest(brPool, 0.768, 0.878);
-        let bl = pickClosest(blPool, 0.148, 0.878);
+        let tl = pickOutermost(tlPool, (c) => (1 - c.nx) + (1 - c.ny));
+        let tr = pickOutermost(trPool, (c) => c.nx + (1 - c.ny));
+        let br = pickOutermost(brPool, (c) => c.nx + c.ny);
+        let bl = pickOutermost(blPool, (c) => (1 - c.nx) + c.ny);
 
         // Parallelogram 4th-corner reconstruction if 3 of 4 were found
         if (tl && tr && bl && !br) br = { x: tr.x + bl.x - tl.x, y: tr.y + bl.y - tl.y, auto: true, locked: false };
         if (tl && tr && br && !bl) bl = { x: tl.x + br.x - tr.x, y: tl.y + br.y - tr.y, auto: true, locked: false };
-        if (tl && bl && br && !tr) tr = { x: tl.x + br.x - bl.x, y: tl.y + br.y - bl.y, auto: true, locked: false };
+        if (tl && bl && br && !tr) tr = { x: tl.x + br.x - bl.x, y: tl.y + bl.y - bl.y, auto: true, locked: false };
         if (tr && bl && br && !tl) tl = { x: tr.x + bl.x - br.x, y: tr.y + bl.y - br.y, auto: true, locked: false };
 
         return [
