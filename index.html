@@ -247,41 +247,24 @@
 
         <!-- Mode B: Live Camera Capture -->
         <div id="panel-camera-mode" class="hidden p-4 sm:p-5 border-b border-slate-200 bg-slate-900">
-          <div class="relative max-w-md mx-auto rounded-2xl overflow-hidden bg-black border-2 border-slate-700 aspect-square shadow-2xl">
+          <div class="relative max-w-md mx-auto rounded-2xl overflow-hidden bg-black border-2 border-slate-700 aspect-[3/4] shadow-2xl">
             <video id="camera-video" autoplay playsinline muted class="w-full h-full object-cover"></video>
-            <!-- On-screen 1:1 Square Target Overlay for the 4 Black Registration Squares -->
-            <div class="absolute inset-0 pointer-events-none">
-              <!-- Subtle top guide box showing where Full Name & Class sit above TL/TR squares -->
-              <div class="absolute top-[5.5%] left-[12%] right-[12%] h-[6.5%] border border-dashed border-indigo-400/80 bg-indigo-500/10 rounded flex items-center justify-center">
-                <span class="text-[9px] font-bold uppercase tracking-widest text-indigo-200">Full Name &amp; Class Zone</span>
-              </div>
+            <!-- Real-time Live Square Tracking Overlay Canvas -->
+            <canvas id="camera-overlay" class="absolute inset-0 w-full h-full pointer-events-none"></canvas>
 
-              <!-- Square Target Frame matching the 1:1 ratio of the 4 outer registration squares -->
-              <div class="absolute top-[13%] left-[12%] right-[12%] bottom-[11%] border border-emerald-400/35 rounded-lg">
-                <!-- Top-Left Square Target Box -->
-                <div class="absolute -top-3 -left-3 w-7 h-7 border-2 border-emerald-400 bg-emerald-400/15 rounded-sm flex items-center justify-center">
-                  <div class="w-1.5 h-1.5 bg-emerald-400 rounded-full"></div>
-                </div>
-                <!-- Top-Right Square Target Box -->
-                <div class="absolute -top-3 -right-3 w-7 h-7 border-2 border-emerald-400 bg-emerald-400/15 rounded-sm flex items-center justify-center">
-                  <div class="w-1.5 h-1.5 bg-emerald-400 rounded-full"></div>
-                </div>
-                <!-- Bottom-Left Square Target Box -->
-                <div class="absolute -bottom-3 -left-3 w-7 h-7 border-2 border-emerald-400 bg-emerald-400/15 rounded-sm flex items-center justify-center">
-                  <div class="w-1.5 h-1.5 bg-emerald-400 rounded-full"></div>
-                </div>
-                <!-- Bottom-Right Square Target Box -->
-                <div class="absolute -bottom-3 -right-3 w-7 h-7 border-2 border-emerald-400 bg-emerald-400/15 rounded-sm flex items-center justify-center">
-                  <div class="w-1.5 h-1.5 bg-emerald-400 rounded-full"></div>
-                </div>
-              </div>
+            <!-- Live Tracking Status Pill -->
+            <div class="absolute top-3 inset-x-0 flex justify-center pointer-events-none px-3">
+              <span id="camera-track-status" class="px-3 py-1 rounded-full bg-black/75 text-amber-300 text-[11px] font-semibold backdrop-blur-sm border border-amber-500/40 shadow">
+                Scanning for 4 black corner squares...
+              </span>
+            </div>
 
-              <!-- Bottom Instruction Pill -->
-              <div class="absolute bottom-2.5 inset-x-0 text-center px-3">
-                <span class="px-3 py-1 rounded-full bg-black/75 text-emerald-300 text-[11px] font-medium backdrop-blur-sm border border-emerald-500/40">
-                  Target the 4 black squares inside the 4 green corner boxes
-                </span>
-              </div>
+            <!-- Auto-Capture Toggle & Bottom Hint -->
+            <div class="absolute bottom-3 inset-x-0 flex flex-col items-center gap-1.5 px-3">
+              <label class="pointer-events-auto inline-flex items-center gap-2 px-3 py-1 rounded-full bg-black/75 text-white text-[11px] font-medium backdrop-blur-sm border border-white/15 cursor-pointer">
+                <input id="chk-auto-capture" type="checkbox" class="accent-emerald-500 rounded cursor-pointer" />
+                <span>Auto-Capture when all 4 squares lock</span>
+              </label>
             </div>
           </div>
 
@@ -572,6 +555,11 @@
         // Camera state
         cameraStream: null,
         facingMode: 'environment',
+        trackingRafId: null,
+        lastTrackTime: 0,
+        liveTrackedCorners: null,
+        consecutiveLockFrames: 0,
+        autoCaptureCooldown: 0,
       };
 
       // =========================================================================
@@ -600,6 +588,9 @@
         dropZone: document.getElementById('drop-zone'),
         sheetFileInput: document.getElementById('sheet-file-input'),
         cameraVideo: document.getElementById('camera-video'),
+        cameraOverlay: document.getElementById('camera-overlay'),
+        cameraTrackStatus: document.getElementById('camera-track-status'),
+        chkAutoCapture: document.getElementById('chk-auto-capture'),
         btnSwitchCamera: document.getElementById('btn-switch-camera'),
         btnCapturePhoto: document.getElementById('btn-capture-photo'),
         // Workspace
@@ -813,11 +804,12 @@
        * 65-item ZipGrade form using adaptive integral-image thresholding + connected-component
        * square filtering + 8-anchor parallelogram constellation matching.
        */
-      function detectRegistrationCorners(img) {
-        const maxDim = 960;
-        const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
-        const w = Math.round(img.width * scale);
-        const h = Math.round(img.height * scale);
+      function detectRegistrationCorners(img, maxDimOverride = 960) {
+        const srcW = img.videoWidth || img.width;
+        const srcH = img.videoHeight || img.height;
+        const scale = Math.min(1, maxDimOverride / Math.max(srcW, srcH));
+        const w = Math.round(srcW * scale);
+        const h = Math.round(srcH * scale);
 
         const offCanvas = document.createElement('canvas');
         offCanvas.width = w;
@@ -939,11 +931,11 @@
         }
 
         // Partition square candidates into the 4 outer corner search zones
-        // Calibrated positions: TL=(0.148, 0.258), TR=(0.768, 0.258), BR=(0.768, 0.878), BL=(0.148, 0.878)
-        const tlPool = squares.filter((c) => c.nx >= 0.03 && c.nx <= 0.30 && c.ny >= 0.10 && c.ny <= 0.42);
-        const trPool = squares.filter((c) => c.nx >= 0.62 && c.nx <= 0.96 && c.ny >= 0.10 && c.ny <= 0.42);
-        const brPool = squares.filter((c) => c.nx >= 0.62 && c.nx <= 0.96 && c.ny >= 0.70 && c.ny <= 0.98);
-        const blPool = squares.filter((c) => c.nx >= 0.03 && c.nx <= 0.30 && c.ny >= 0.70 && c.ny <= 0.98);
+        // Partition square candidates into the 4 outer corner search zones (generous bounds for full-page camera framing)
+        const tlPool = squares.filter((c) => c.nx >= 0.02 && c.nx <= 0.42 && c.ny >= 0.04 && c.ny <= 0.48);
+        const trPool = squares.filter((c) => c.nx >= 0.55 && c.nx <= 0.98 && c.ny >= 0.04 && c.ny <= 0.48);
+        const brPool = squares.filter((c) => c.nx >= 0.55 && c.nx <= 0.98 && c.ny >= 0.52 && c.ny <= 0.98);
+        const blPool = squares.filter((c) => c.nx >= 0.02 && c.nx <= 0.42 && c.ny >= 0.52 && c.ny <= 0.98);
 
         // Constellation matching: evaluate candidate 4-tuples using parallelogram geometry
         // plus inner 4-anchor verification!
@@ -954,11 +946,11 @@
           for (const tl of tlPool) {
             for (const tr of trPool) {
               const topW = Math.hypot(tr.cx - tl.cx, tr.cy - tl.cy);
-              if (topW < img.width * 0.35) continue;
+              if (topW < srcW * 0.28) continue;
 
               for (const br of brPool) {
                 const rightH = Math.hypot(br.cx - tr.cx, br.cy - tr.cy);
-                if (rightH < img.height * 0.35) continue;
+                if (rightH < srcH * 0.28) continue;
 
                 for (const bl of blPool) {
                   const botW = Math.hypot(br.cx - bl.cx, br.cy - bl.cy);
@@ -967,7 +959,7 @@
                   // Parallelogram consistency error (opposite edges must match closely)
                   const widthDiff = Math.abs(topW - botW) / Math.max(topW, botW);
                   const heightDiff = Math.abs(leftH - rightH) / Math.max(leftH, rightH);
-                  if (widthDiff > 0.15 || heightDiff > 0.15) continue;
+                  if (widthDiff > 0.16 || heightDiff > 0.16) continue;
 
                   // Parallelogram closure error: (tl + br) vs (tr + bl)
                   const mid1x = (tl.cx + br.cx) * 0.5;
@@ -975,7 +967,7 @@
                   const mid2x = (tr.cx + bl.cx) * 0.5;
                   const mid2y = (tr.cy + bl.cy) * 0.5;
                   const closureErr = Math.hypot(mid1x - mid2x, mid1y - mid2y) / topW;
-                  if (closureErr > 0.08) continue;
+                  if (closureErr > 0.09) continue;
 
                   // Check how many of the 4 inner column-divider squares match this quad!
                   let innerMatches = 0;
@@ -988,7 +980,7 @@
                     const predX = topX + anchor.ny * (botX - topX);
                     const predY = topY + anchor.ny * (botY - topY);
 
-                    const tol = topW * 0.032;
+                    const tol = topW * 0.035;
                     const found = squares.some(
                       (s) => Math.hypot(s.cx - predX, s.cy - predY) <= tol
                     );
@@ -1005,16 +997,16 @@
                   const totalScore =
                     closureErr * 4.0 +
                     (widthDiff + heightDiff) * 2.0 +
-                    priorDist * 0.6 -
-                    innerMatches * 0.25;
+                    priorDist * 0.45 -
+                    innerMatches * 0.28;
 
                   if (totalScore < bestScore) {
                     bestScore = totalScore;
                     bestQuad = [
-                      { x: tl.cx, y: tl.cy, auto: true },
-                      { x: tr.cx, y: tr.cy, auto: true },
-                      { x: br.cx, y: br.cy, auto: true },
-                      { x: bl.cx, y: bl.cy, auto: true },
+                      { x: tl.cx, y: tl.cy, auto: true, locked: true },
+                      { x: tr.cx, y: tr.cy, auto: true, locked: true },
+                      { x: br.cx, y: br.cy, auto: true, locked: true },
+                      { x: bl.cx, y: bl.cy, auto: true, locked: true },
                     ];
                   }
                 }
@@ -1038,7 +1030,7 @@
               best = c;
             }
           }
-          return best ? { x: best.cx, y: best.cy, auto: true } : null;
+          return best ? { x: best.cx, y: best.cy, auto: true, locked: true } : null;
         };
 
         let tl = pickClosest(tlPool, 0.148, 0.258);
@@ -1047,16 +1039,16 @@
         let bl = pickClosest(blPool, 0.148, 0.878);
 
         // Parallelogram 4th-corner reconstruction if 3 of 4 were found
-        if (tl && tr && bl && !br) br = { x: tr.x + bl.x - tl.x, y: tr.y + bl.y - tl.y, auto: true };
-        if (tl && tr && br && !bl) bl = { x: tl.x + br.x - tr.x, y: tl.y + br.y - tr.y, auto: true };
-        if (tl && bl && br && !tr) tr = { x: tl.x + br.x - bl.x, y: tl.y + br.y - bl.y, auto: true };
-        if (tr && bl && br && !tl) tl = { x: tr.x + bl.x - br.x, y: tr.y + bl.y - br.y, auto: true };
+        if (tl && tr && bl && !br) br = { x: tr.x + bl.x - tl.x, y: tr.y + bl.y - tl.y, auto: true, locked: false };
+        if (tl && tr && br && !bl) bl = { x: tl.x + br.x - tr.x, y: tl.y + br.y - tr.y, auto: true, locked: false };
+        if (tl && bl && br && !tr) tr = { x: tl.x + br.x - bl.x, y: tl.y + br.y - bl.y, auto: true, locked: false };
+        if (tr && bl && br && !tl) tl = { x: tr.x + bl.x - br.x, y: tr.y + bl.y - br.y, auto: true, locked: false };
 
         return [
-          tl || { x: 0.148 * img.width, y: 0.258 * img.height, auto: false },
-          tr || { x: 0.768 * img.width, y: 0.258 * img.height, auto: false },
-          br || { x: 0.768 * img.width, y: 0.878 * img.height, auto: false },
-          bl || { x: 0.148 * img.width, y: 0.878 * img.height, auto: false },
+          tl || { x: 0.148 * srcW, y: 0.258 * srcH, auto: false, locked: false },
+          tr || { x: 0.768 * srcW, y: 0.258 * srcH, auto: false, locked: false },
+          br || { x: 0.768 * srcW, y: 0.878 * srcH, auto: false, locked: false },
+          bl || { x: 0.148 * srcW, y: 0.878 * srcH, auto: false, locked: false },
         ];
       }
 
@@ -1210,17 +1202,14 @@
         const ctx = canonicalCanvas.getContext('2d', { willReadFrequently: true });
         const imgData = ctx.getImageData(0, 0, WARP_W, FULL_H).data;
 
-        // Build grayscale array of the warped sheet
         const gray = new Float32Array(WARP_W * FULL_H);
         for (let i = 0, p = 0; i < imgData.length; i += 4, p++) {
           gray[p] = imgData[i] * 0.299 + imgData[i + 1] * 0.587 + imgData[i + 2] * 0.114;
         }
 
-        // Crop Full Name and Class snippets BEFORE drawing visual grading circles onto canvas
         const nameDataUrl = cropBoxDataUrl(canonicalCanvas, SHEET_MAP.nameBox);
         const classDataUrl = cropBoxDataUrl(canonicalCanvas, SHEET_MAP.classBox);
 
-        // Draw subtle dashed guide boxes around Name & Class on the preview canvas
         ctx.save();
         ctx.strokeStyle = 'rgba(79, 70, 229, 0.75)';
         ctx.lineWidth = 2;
@@ -1235,10 +1224,8 @@
         });
         ctx.restore();
 
-        // Build coordinates for all 65 items (incorporating any user fine-tune grid nudge)
         const itemCoords = [];
         SHEET_MAP.columns.forEach((col) => {
-          // Upper block (11 rows)
           for (let r = 0; r < col.countUpper; r++) {
             const itemNum = col.startItemUpper + r;
             const ny = SHEET_MAP.upperYStart + (r / 10) * (SHEET_MAP.upperYEnd - SHEET_MAP.upperYStart);
@@ -1250,7 +1237,6 @@
             itemCoords.push({ itemNum, bubbles });
           }
 
-          // Lower block (11 rows for cols 1 & 2, 10 rows for col 3)
           for (let r = 0; r < col.countLower; r++) {
             const itemNum = col.startItemLower + r;
             const ny = SHEET_MAP.lowerYStart + (r / 10) * (SHEET_MAP.lowerYEnd - SHEET_MAP.lowerYStart);
@@ -1266,7 +1252,6 @@
         itemCoords.sort((a, b) => a.itemNum - b.itemNum);
 
         const radius = SHEET_MAP.bubbleRadius;
-        // Core radius focuses on the interior where pencil/pen fill is solid, ignoring the outer printed ring
         const coreR = radius * 0.68;
         const thresholdRatio = state.thresholdPercent / 100;
 
@@ -1279,27 +1264,9 @@
           const idx = item.itemNum - 1;
           const keyChoice = state.answerKey[idx] || '';
 
-          // Estimate local paper background brightness around this row
-          const rowY = Math.round(item.bubbles[0].cy);
-          const minX = Math.max(0, Math.round(item.bubbles[0].cx - radius * 1.8));
-          const maxX = Math.min(WARP_W - 1, Math.round(item.bubbles[5].cx + radius * 1.8));
-          const sampleVals = [];
-          for (let sy = Math.max(0, rowY - 16); sy <= Math.min(FULL_H - 1, rowY + 16); sy += 3) {
-            for (let sx = minX; sx <= maxX; sx += 4) {
-              sampleVals.push(gray[sy * WARP_W + sx]);
-            }
-          }
-          sampleVals.sort((a, b) => a - b);
-          // 82nd percentile represents clean unshaded paper brightness in that row
-          const paperWhite = sampleVals[Math.floor(sampleVals.length * 0.82)] || 235;
-          const darkCutoff = paperWhite * 0.76;
-
-          // Measure center-core darkness inside each of the 6 bubbles (A-F)
-          const bubbleMetrics = item.bubbles.map((b) => {
+          const rawBubbles = item.bubbles.map((b) => {
             let totalPx = 0;
-            let darkPx = 0;
-            let intensitySum = 0;
-
+            let graySum = 0;
             const x0 = Math.max(0, Math.floor(b.cx - coreR));
             const x1 = Math.min(WARP_W - 1, Math.ceil(b.cx + coreR));
             const y0 = Math.max(0, Math.floor(b.cy - coreR));
@@ -1307,43 +1274,34 @@
 
             for (let py = y0; py <= y1; py++) {
               for (let px = x0; px <= x1; px++) {
-                const dist = Math.hypot(px - b.cx, py - b.cy);
-                if (dist <= coreR) {
+                if (Math.hypot(px - b.cx, py - b.cy) <= coreR) {
                   totalPx++;
-                  const g = gray[py * WARP_W + px];
-                  if (g < darkCutoff) {
-                    darkPx++;
-                  }
-                  intensitySum += Math.max(0, paperWhite - g) / Math.max(1, paperWhite);
+                  graySum += gray[py * WARP_W + px];
                 }
               }
             }
-
-            const fillRatio = totalPx > 0 ? darkPx / totalPx : 0;
-            const avgDarkness = totalPx > 0 ? intensitySum / totalPx : 0;
-            const rawScore = fillRatio * 0.72 + avgDarkness * 0.38;
-            return { ...b, fillRatio, rawScore };
+            const meanGray = totalPx > 0 ? graySum / totalPx : 255;
+            return { ...b, meanGray };
           });
 
-          // Subtract baseline faintness of the lightest bubble in the same 6-bubble row
-          // so printed letters (A-F) or uneven phone shadows cancel out cleanly
-          const minRowScore = Math.min(...bubbleMetrics.map((m) => m.rawScore));
-          bubbleMetrics.forEach((m) => {
-            m.score = Math.max(0, m.rawScore - minRowScore * 0.65);
+          const sortedByLightness = [...rawBubbles].sort((a, b) => b.meanGray - a.meanGray);
+          const unshadedBaseline = (sortedByLightness[0].meanGray + sortedByLightness[1].meanGray) * 0.5 || 235;
+
+          const bubbleMetrics = rawBubbles.map((b) => {
+            const relDarkness = Math.max(0, (unshadedBaseline - b.meanGray) / Math.max(40, unshadedBaseline));
+            return { ...b, score: relDarkness };
           });
 
-          // Determine shaded bubble(s)
           const shaded = bubbleMetrics.filter((m) => m.score >= thresholdRatio);
           shaded.sort((a, b) => b.score - a.score);
 
           let studentChoice = '';
-          let status = 'blank'; // 'correct' | 'wrong' | 'blank' | 'multi'
+          let status = 'blank';
 
           if (shaded.length === 1) {
             studentChoice = shaded[0].choice;
           } else if (shaded.length > 1) {
-            // If top mark is substantially darker than an erased smudge, accept top mark
-            if (shaded[0].score - shaded[1].score > 0.20) {
+            if (shaded[0].score - shaded[1].score > 0.16) {
               studentChoice = shaded[0].choice;
             } else {
               studentChoice = shaded.map((s) => s.choice).join('/');
@@ -1375,14 +1333,12 @@
             status,
           });
 
-          // Draw color-coded visual feedback circles on canonicalCanvas
           item.bubbles.forEach((b) => {
             const isKey = b.choice === keyChoice;
             const isStudent = studentChoice.split('/').includes(b.choice);
 
             ctx.save();
             if (isStudent && status === 'correct') {
-              // Solid green highlight + crisp check ring
               ctx.fillStyle = 'rgba(16, 185, 129, 0.38)';
               ctx.strokeStyle = '#059669';
               ctx.lineWidth = 3;
@@ -1391,7 +1347,6 @@
               ctx.fill();
               ctx.stroke();
             } else if (isStudent && (status === 'wrong' || status === 'multi')) {
-              // Red highlight on wrong/double-shaded mark
               ctx.fillStyle = status === 'multi' ? 'rgba(245, 158, 11, 0.38)' : 'rgba(239, 68, 68, 0.38)';
               ctx.strokeStyle = status === 'multi' ? '#d97706' : '#dc2626';
               ctx.lineWidth = 3;
@@ -1407,7 +1362,6 @@
               ctx.stroke();
             }
 
-            // If student missed or got it wrong, outline the true answer key in blue
             if (isKey && status !== 'correct') {
               ctx.strokeStyle = '#2563eb';
               ctx.lineWidth = 3;
@@ -1451,12 +1405,10 @@
 
         ctx.drawImage(img, 0, 0);
 
-        // Darken outside polygon slightly
         ctx.save();
         ctx.fillStyle = 'rgba(15, 23, 42, 0.32)';
         ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-        // Cut out polygon interior cleanly
         ctx.beginPath();
         ctx.moveTo(state.corners[0].x, state.corners[0].y);
         for (let i = 1; i < 4; i++) {
@@ -1467,7 +1419,6 @@
         ctx.drawImage(img, 0, 0);
         ctx.restore();
 
-        // Draw connecting quadrilateral boundary
         ctx.save();
         ctx.strokeStyle = '#10b981';
         ctx.lineWidth = Math.max(3, img.width * 0.004);
@@ -1479,7 +1430,6 @@
         ctx.closePath();
         ctx.stroke();
 
-        // Draw 4 draggable corner handles
         const labels = ['TL', 'TR', 'BR', 'BL'];
         const handleRadius = Math.max(18, img.width * 0.022);
 
@@ -1492,7 +1442,6 @@
           ctx.strokeStyle = '#ffffff';
           ctx.stroke();
 
-          // Crosshair inside handle
           ctx.beginPath();
           ctx.moveTo(pt.x - handleRadius * 0.6, pt.y);
           ctx.lineTo(pt.x + handleRadius * 0.6, pt.y);
@@ -1502,7 +1451,6 @@
           ctx.lineWidth = 2;
           ctx.stroke();
 
-          // Label badge
           ctx.font = `bold ${Math.max(14, Math.round(img.width * 0.018))}px Inter, sans-serif`;
           ctx.fillStyle = '#ffffff';
           ctx.fillText(labels[idx], pt.x + handleRadius + 6, pt.y + 5);
@@ -1517,13 +1465,11 @@
         const evaluation = evaluateBubblesAndDraw(canonicalCanvas);
         state.lastEvaluation = evaluation;
 
-        // Display on Graded Canvas
         dom.gradedCanvas.width = WARP_W;
         dom.gradedCanvas.height = FULL_H;
         const gCtx = dom.gradedCanvas.getContext('2d');
         gCtx.drawImage(canonicalCanvas, 0, 0);
 
-        // Update Top Snippet & Score Preview UI
         dom.previewNameCrop.src = evaluation.nameDataUrl;
         dom.previewClassCrop.src = evaluation.classDataUrl;
         dom.previewScoreText.textContent = `${evaluation.rawPoints} / ${evaluation.maxPoints}`;
@@ -1558,7 +1504,6 @@
         }
       }
 
-      // Pointer / Touch Dragging for 4-Corner Fine Tuning
       function getCanvasCoords(canvas, clientX, clientY) {
         const rect = canvas.getBoundingClientRect();
         const scaleX = canvas.width / rect.width;
@@ -1632,8 +1577,7 @@
           try {
             const img = await loadImageFromUrl(fileUrl);
             state.currentImage = img;
-            state.corners = detectRegistrationCorners(img);
-            // Automatically record when batch uploading multiple sheets, or record & preview on single upload
+            state.corners = detectRegistrationCorners(img, 960);
             gradeCurrentSheet(true);
             setWorkspaceView('graded');
           } catch (err) {
@@ -1650,8 +1594,103 @@
       }
 
       // =========================================================================
-      // 10. CAMERA CAPTURE WORKFLOW
+      // 10. CAMERA CAPTURE & REAL-TIME 4-SQUARE AUTO-TRACKING WORKFLOW
       // =========================================================================
+      function runLiveTrackingLoop(timestamp) {
+        if (!state.cameraStream) return;
+
+        // Run detector ~6 times per second so phone stays smooth and cool
+        if (timestamp - state.lastTrackTime > 160 && dom.cameraVideo.readyState >= 2) {
+          state.lastTrackTime = timestamp;
+          const video = dom.cameraVideo;
+          const overlay = dom.cameraOverlay;
+
+          if (overlay.width !== video.videoWidth || overlay.height !== video.videoHeight) {
+            overlay.width = video.videoWidth;
+            overlay.height = video.videoHeight;
+          }
+
+          const tracked = detectRegistrationCorners(video, 480);
+          state.liveTrackedCorners = tracked;
+          const lockedCount = tracked.filter((c) => c.locked).length;
+
+          const ctx = overlay.getContext('2d');
+          ctx.clearRect(0, 0, overlay.width, overlay.height);
+
+          // Draw subtle outer margin guide so user keeps all 4 squares inside frame
+          const padX = overlay.width * 0.08;
+          const padY = overlay.height * 0.08;
+          ctx.strokeStyle = 'rgba(255, 255, 255, 0.28)';
+          ctx.lineWidth = 2;
+          ctx.setLineDash([10, 8]);
+          ctx.strokeRect(padX, padY, overlay.width - padX * 2, overlay.height - padY * 2);
+          ctx.setLineDash([]);
+
+          if (lockedCount >= 3) {
+            // Draw live tracking polygon connecting the 4 detected registration squares
+            ctx.beginPath();
+            ctx.moveTo(tracked[0].x, tracked[0].y);
+            ctx.lineTo(tracked[1].x, tracked[1].y);
+            ctx.lineTo(tracked[2].x, tracked[2].y);
+            ctx.lineTo(tracked[3].x, tracked[3].y);
+            ctx.closePath();
+            ctx.fillStyle = lockedCount === 4 ? 'rgba(16, 185, 129, 0.14)' : 'rgba(245, 158, 11, 0.12)';
+            ctx.fill();
+            ctx.lineWidth = Math.max(3, overlay.width * 0.005);
+            ctx.strokeStyle = lockedCount === 4 ? '#10b981' : '#f59e0b';
+            ctx.stroke();
+
+            // Draw predicted Full Name & Class box above TL-TR so teacher sees it's inside frame
+            const nameTLx = tracked[0].x + (tracked[1].x - tracked[0].x) * 0.048;
+            const nameTLy = tracked[0].y - (tracked[3].y - tracked[0].y) * 0.045;
+            const nameTRx = tracked[0].x + (tracked[1].x - tracked[0].x) * 0.645;
+            const nameTRy = tracked[1].y - (tracked[2].y - tracked[1].y) * 0.045;
+            ctx.beginPath();
+            ctx.moveTo(nameTLx, nameTLy);
+            ctx.lineTo(nameTRx, nameTRy);
+            ctx.strokeStyle = '#818cf8';
+            ctx.lineWidth = 3;
+            ctx.stroke();
+          }
+
+          // Draw target reticles on each of the 4 corners
+          const boxSize = Math.max(26, overlay.width * 0.045);
+          tracked.forEach((pt, idx) => {
+            if (!pt.locked && lockedCount < 3) return;
+            ctx.save();
+            ctx.strokeStyle = pt.locked ? '#10b981' : '#f59e0b';
+            ctx.fillStyle = pt.locked ? 'rgba(16, 185, 129, 0.25)' : 'rgba(245, 158, 11, 0.25)';
+            ctx.lineWidth = 3;
+            ctx.fillRect(pt.x - boxSize / 2, pt.y - boxSize / 2, boxSize, boxSize);
+            ctx.strokeRect(pt.x - boxSize / 2, pt.y - boxSize / 2, boxSize, boxSize);
+
+            ctx.font = `bold ${Math.max(12, Math.round(overlay.width * 0.022))}px Inter, sans-serif`;
+            ctx.fillStyle = '#ffffff';
+            ctx.fillText(['TL', 'TR', 'BR', 'BL'][idx], pt.x - boxSize / 2, pt.y - boxSize / 2 - 5);
+            ctx.restore();
+          });
+
+          // Update status badge & optional auto-capture trigger
+          if (lockedCount === 4) {
+            dom.cameraTrackStatus.textContent = '4 / 4 Squares Locked — Ready to Capture!';
+            dom.cameraTrackStatus.className = 'px-3 py-1 rounded-full bg-emerald-950/90 text-emerald-300 text-[11px] font-bold backdrop-blur-sm border border-emerald-400 shadow';
+            state.consecutiveLockFrames++;
+
+            if (dom.chkAutoCapture.checked && state.consecutiveLockFrames >= 4 && Date.now() > state.autoCaptureCooldown) {
+              state.consecutiveLockFrames = 0;
+              state.autoCaptureCooldown = Date.now() + 3000;
+              captureFromCamera();
+            }
+          } else {
+            state.consecutiveLockFrames = 0;
+            dom.cameraTrackStatus.textContent = `Tracking: ${lockedCount} / 4 squares found — move slightly back`;
+            dom.cameraTrackStatus.className = 'px-3 py-1 rounded-full bg-black/75 text-amber-300 text-[11px] font-semibold backdrop-blur-sm border border-amber-500/40 shadow';
+          }
+        }
+
+        state.trackingRafId = requestAnimationFrame(runLiveTrackingLoop);
+      }
+
       async function startCamera() {
         stopCamera();
         try {
@@ -1659,12 +1698,14 @@
             video: {
               facingMode: { ideal: state.facingMode },
               width: { ideal: 1920 },
-              height: { ideal: 1920 },
+              height: { ideal: 2560 },
             },
             audio: false,
           });
           state.cameraStream = stream;
           dom.cameraVideo.srcObject = stream;
+          state.consecutiveLockFrames = 0;
+          state.trackingRafId = requestAnimationFrame(runLiveTrackingLoop);
         } catch (err) {
           console.error('Camera access error:', err);
           showToast('Unable to access camera. Please allow camera permissions or use Upload Mode.', 'error');
@@ -1672,6 +1713,10 @@
       }
 
       function stopCamera() {
+        if (state.trackingRafId) {
+          cancelAnimationFrame(state.trackingRafId);
+          state.trackingRafId = null;
+        }
         if (state.cameraStream) {
           state.cameraStream.getTracks().forEach((t) => t.stop());
           state.cameraStream = null;
@@ -1685,22 +1730,16 @@
           return;
         }
 
-        // Crop the exact centered 1:1 square matching the on-screen square viewfinder
-        const vw = video.videoWidth;
-        const vh = video.videoHeight;
-        const side = Math.min(vw, vh);
-        const sx = Math.round((vw - side) / 2);
-        const sy = Math.round((vh - side) / 2);
-
+        // Capture the full high-resolution portrait camera frame so top & bottom squares are both included
         const capCanvas = document.createElement('canvas');
-        capCanvas.width = side;
-        capCanvas.height = side;
-        capCanvas.getContext('2d').drawImage(video, sx, sy, side, side, 0, 0, side, side);
+        capCanvas.width = video.videoWidth;
+        capCanvas.height = video.videoHeight;
+        capCanvas.getContext('2d').drawImage(video, 0, 0);
 
         const dataUrl = capCanvas.toDataURL('image/jpeg', 0.95);
         const img = await loadImageFromUrl(dataUrl);
         state.currentImage = img;
-        state.corners = detectRegistrationCorners(img);
+        state.corners = detectRegistrationCorners(img, 960);
         gradeCurrentSheet(true);
         setWorkspaceView('graded');
         showToast('Sheet captured, graded, and added to records!', 'success');
