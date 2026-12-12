@@ -76,7 +76,7 @@
         <div>
           <div class="flex items-center gap-2">
             <h1 class="text-lg sm:text-xl font-bold tracking-tight">SnapGrade OMR</h1>
-            <span class="px-2 py-0.5 text-[11px] font-mono font-bold bg-emerald-500/25 text-emerald-300 rounded-full border border-emerald-400/40">v2.6</span>
+            <span class="px-2 py-0.5 text-[11px] font-mono font-bold bg-emerald-500/25 text-emerald-300 rounded-full border border-emerald-400/40">v3.0</span>
             <span class="px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wider bg-indigo-500/30 text-indigo-200 rounded-full border border-indigo-400/30">65-Item (A–F)</span>
           </div>
           <p class="text-xs text-indigo-200/80 hidden sm:block">Optical Mark Recognition &amp; Student Name Snippet Recorder</p>
@@ -461,7 +461,7 @@
       <div id="print-report-area" class="p-6 overflow-y-auto bg-white text-slate-900 space-y-4">
         <div class="border-b-2 border-slate-800 pb-3 flex items-center justify-between">
           <div>
-            <h1 class="text-xl font-bold">SnapGrade OMR <span class="text-sm font-mono font-normal text-slate-500">(v2.6)</span> — Examination Score Sheet</h1>
+            <h1 class="text-xl font-bold">SnapGrade OMR <span class="text-sm font-mono font-normal text-slate-500">(v3.0)</span> — Examination Score Sheet</h1>
             <p class="text-xs text-slate-600" id="print-report-meta">65-Item Multiple Choice (A–F)</p>
           </div>
           <div class="text-right text-xs text-slate-600" id="print-report-date"></div>
@@ -499,6 +499,8 @@
       const WARP_W = 1000;
       const WARP_H = 1000;
       const TOP_PAD = 90; // Pixels above the top-left & top-right registration squares
+      const FULL_H = WARP_H + TOP_PAD;
+
       // Sample 65-item key calibrated to the uploaded CMU GEE 13 reference sheet (De Leon, Donald Santino)
       const SAMPLE_KEY_STRING =
         'BCCABBCDA CB'.replace(/\s+/g, '') + // 1-11:  B C C A B B C D A C B
@@ -651,6 +653,31 @@
         printReportDate: document.getElementById('print-report-date'),
         printReportTbody: document.getElementById('print-report-tbody'),
       };
+
+      // =========================================================================
+      // 4. UTILITY FUNCTIONS (TOASTS & STORAGE)
+      // =========================================================================
+      function showToast(message, type = 'info') {
+        const colors = {
+          info: 'bg-slate-900 text-white border-slate-700',
+          success: 'bg-emerald-700 text-white border-emerald-500',
+          warning: 'bg-amber-600 text-white border-amber-400',
+          error: 'bg-rose-700 text-white border-rose-500',
+        };
+        const toast = document.createElement('div');
+        toast.className = `pointer-events-auto px-4 py-2.5 rounded-xl shadow-lg border text-xs sm:text-sm font-medium transition-all duration-300 transform translate-y-2 opacity-0 ${colors[type] || colors.info}`;
+        toast.textContent = message;
+        dom.toastContainer.appendChild(toast);
+
+        requestAnimationFrame(() => {
+          toast.classList.remove('translate-y-2', 'opacity-0');
+        });
+
+        setTimeout(() => {
+          toast.classList.add('opacity-0', 'translate-y-2');
+          setTimeout(() => toast.remove(), 300);
+        }, 3200);
+      }
 
       // =========================================================================
       // 10. CAMERA CAPTURE & DRAGGABLE 4-CORNER VIEWFINDER WORKFLOW
@@ -1887,158 +1914,6 @@
         if (isBatch) {
           showToast(`Finished grading & recording ${files.length} sheets!`, 'success');
         }
-      }
-
-      // =========================================================================
-      // 10. CAMERA CAPTURE & REAL-TIME 4-SQUARE AUTO-TRACKING WORKFLOW
-      // =========================================================================
-      function runLiveTrackingLoop(timestamp) {
-        if (!state.cameraStream) return;
-
-        // Run detector ~6 times per second so phone stays smooth and cool
-        if (timestamp - state.lastTrackTime > 160 && dom.cameraVideo.readyState >= 2) {
-          state.lastTrackTime = timestamp;
-          const video = dom.cameraVideo;
-          const overlay = dom.cameraOverlay;
-
-          if (overlay.width !== video.videoWidth || overlay.height !== video.videoHeight) {
-            overlay.width = video.videoWidth;
-            overlay.height = video.videoHeight;
-          }
-
-          const tracked = detectRegistrationCorners(video, 480);
-          state.liveTrackedCorners = tracked;
-          const lockedCount = tracked.filter((c) => c.locked).length;
-
-          const ctx = overlay.getContext('2d');
-          ctx.clearRect(0, 0, overlay.width, overlay.height);
-
-          // Draw subtle outer margin guide so user keeps all 4 squares inside frame
-          const padX = overlay.width * 0.08;
-          const padY = overlay.height * 0.08;
-          ctx.strokeStyle = 'rgba(255, 255, 255, 0.28)';
-          ctx.lineWidth = 2;
-          ctx.setLineDash([10, 8]);
-          ctx.strokeRect(padX, padY, overlay.width - padX * 2, overlay.height - padY * 2);
-          ctx.setLineDash([]);
-
-          if (lockedCount >= 3) {
-            // Draw live tracking polygon connecting the 4 detected registration squares
-            ctx.beginPath();
-            ctx.moveTo(tracked[0].x, tracked[0].y);
-            ctx.lineTo(tracked[1].x, tracked[1].y);
-            ctx.lineTo(tracked[2].x, tracked[2].y);
-            ctx.lineTo(tracked[3].x, tracked[3].y);
-            ctx.closePath();
-            ctx.fillStyle = lockedCount === 4 ? 'rgba(16, 185, 129, 0.14)' : 'rgba(245, 158, 11, 0.12)';
-            ctx.fill();
-            ctx.lineWidth = Math.max(3, overlay.width * 0.005);
-            ctx.strokeStyle = lockedCount === 4 ? '#10b981' : '#f59e0b';
-            ctx.stroke();
-
-            // Draw predicted Full Name & Class box above TL-TR so teacher sees it's inside frame
-            const nameTLx = tracked[0].x + (tracked[1].x - tracked[0].x) * 0.048;
-            const nameTLy = tracked[0].y - (tracked[3].y - tracked[0].y) * 0.045;
-            const nameTRx = tracked[0].x + (tracked[1].x - tracked[0].x) * 0.645;
-            const nameTRy = tracked[1].y - (tracked[2].y - tracked[1].y) * 0.045;
-            ctx.beginPath();
-            ctx.moveTo(nameTLx, nameTLy);
-            ctx.lineTo(nameTRx, nameTRy);
-            ctx.strokeStyle = '#818cf8';
-            ctx.lineWidth = 3;
-            ctx.stroke();
-          }
-
-          // Draw target reticles on each of the 4 corners
-          const boxSize = Math.max(26, overlay.width * 0.045);
-          tracked.forEach((pt, idx) => {
-            if (!pt.locked && lockedCount < 3) return;
-            ctx.save();
-            ctx.strokeStyle = pt.locked ? '#10b981' : '#f59e0b';
-            ctx.fillStyle = pt.locked ? 'rgba(16, 185, 129, 0.25)' : 'rgba(245, 158, 11, 0.25)';
-            ctx.lineWidth = 3;
-            ctx.fillRect(pt.x - boxSize / 2, pt.y - boxSize / 2, boxSize, boxSize);
-            ctx.strokeRect(pt.x - boxSize / 2, pt.y - boxSize / 2, boxSize, boxSize);
-
-            ctx.font = `bold ${Math.max(12, Math.round(overlay.width * 0.022))}px Inter, sans-serif`;
-            ctx.fillStyle = '#ffffff';
-            ctx.fillText(['TL', 'TR', 'BR', 'BL'][idx], pt.x - boxSize / 2, pt.y - boxSize / 2 - 5);
-            ctx.restore();
-          });
-
-          // Update status badge & optional auto-capture trigger
-          if (lockedCount === 4) {
-            dom.cameraTrackStatus.textContent = '4 / 4 Squares Locked — Ready to Capture!';
-            dom.cameraTrackStatus.className = 'px-3 py-1 rounded-full bg-emerald-950/90 text-emerald-300 text-[11px] font-bold backdrop-blur-sm border border-emerald-400 shadow';
-            state.consecutiveLockFrames++;
-
-            if (dom.chkAutoCapture.checked && state.consecutiveLockFrames >= 4 && Date.now() > state.autoCaptureCooldown) {
-              state.consecutiveLockFrames = 0;
-              state.autoCaptureCooldown = Date.now() + 3000;
-              captureFromCamera();
-            }
-          } else {
-            state.consecutiveLockFrames = 0;
-            dom.cameraTrackStatus.textContent = `Tracking: ${lockedCount} / 4 squares found — move slightly back`;
-            dom.cameraTrackStatus.className = 'px-3 py-1 rounded-full bg-black/75 text-amber-300 text-[11px] font-semibold backdrop-blur-sm border border-amber-500/40 shadow';
-          }
-        }
-
-        state.trackingRafId = requestAnimationFrame(runLiveTrackingLoop);
-      }
-
-      async function startCamera() {
-        stopCamera();
-        try {
-          const stream = await navigator.mediaDevices.getUserMedia({
-            video: {
-              facingMode: { ideal: state.facingMode },
-              width: { ideal: 1920 },
-              height: { ideal: 2560 },
-            },
-            audio: false,
-          });
-          state.cameraStream = stream;
-          dom.cameraVideo.srcObject = stream;
-          state.consecutiveLockFrames = 0;
-          state.trackingRafId = requestAnimationFrame(runLiveTrackingLoop);
-        } catch (err) {
-          console.error('Camera access error:', err);
-          showToast('Unable to access camera. Please allow camera permissions or use Upload Mode.', 'error');
-        }
-      }
-
-      function stopCamera() {
-        if (state.trackingRafId) {
-          cancelAnimationFrame(state.trackingRafId);
-          state.trackingRafId = null;
-        }
-        if (state.cameraStream) {
-          state.cameraStream.getTracks().forEach((t) => t.stop());
-          state.cameraStream = null;
-        }
-      }
-
-      async function captureFromCamera() {
-        const video = dom.cameraVideo;
-        if (!video.videoWidth || !video.videoHeight) {
-          showToast('Camera feed not ready yet.', 'warning');
-          return;
-        }
-
-        // Capture the full high-resolution portrait camera frame so top & bottom squares are both included
-        const capCanvas = document.createElement('canvas');
-        capCanvas.width = video.videoWidth;
-        capCanvas.height = video.videoHeight;
-        capCanvas.getContext('2d').drawImage(video, 0, 0);
-
-        const dataUrl = capCanvas.toDataURL('image/jpeg', 0.95);
-        const img = await loadImageFromUrl(dataUrl);
-        state.currentImage = img;
-        state.corners = detectRegistrationCorners(img, 960);
-        gradeCurrentSheet(true);
-        setWorkspaceView('graded');
-        showToast('Sheet captured, graded, and added to records!', 'success');
       }
 
       // =========================================================================
