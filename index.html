@@ -76,7 +76,7 @@
         <div>
           <div class="flex items-center gap-2">
             <h1 class="text-lg sm:text-xl font-bold tracking-tight">SnapGrade OMR</h1>
-            <span class="px-2 py-0.5 text-[11px] font-mono font-bold bg-emerald-500/25 text-emerald-300 rounded-full border border-emerald-400/40">v2.5</span>
+            <span class="px-2 py-0.5 text-[11px] font-mono font-bold bg-emerald-500/25 text-emerald-300 rounded-full border border-emerald-400/40">v2.6</span>
             <span class="px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wider bg-indigo-500/30 text-indigo-200 rounded-full border border-indigo-400/30">65-Item (A–F)</span>
           </div>
           <p class="text-xs text-indigo-200/80 hidden sm:block">Optical Mark Recognition &amp; Student Name Snippet Recorder</p>
@@ -461,7 +461,7 @@
       <div id="print-report-area" class="p-6 overflow-y-auto bg-white text-slate-900 space-y-4">
         <div class="border-b-2 border-slate-800 pb-3 flex items-center justify-between">
           <div>
-            <h1 class="text-xl font-bold">SnapGrade OMR <span class="text-sm font-mono font-normal text-slate-500">(v2.5)</span> — Examination Score Sheet</h1>
+            <h1 class="text-xl font-bold">SnapGrade OMR <span class="text-sm font-mono font-normal text-slate-500">(v2.6)</span> — Examination Score Sheet</h1>
             <p class="text-xs text-slate-600" id="print-report-meta">65-Item Multiple Choice (A–F)</p>
           </div>
           <div class="text-right text-xs text-slate-600" id="print-report-date"></div>
@@ -499,29 +499,29 @@
       const WARP_W = 1000;
       const WARP_H = 1000;
       const TOP_PAD = 90; // Pixels above the top-left & top-right registration squares
-      const FULL_H = WARP_H + TOP_PAD;
-
-      // Sample 65-item key matching typical test keys
+      // Sample 65-item key calibrated to the uploaded CMU GEE 13 reference sheet (De Leon, Donald Santino)
       const SAMPLE_KEY_STRING =
-        'BCDCBBCACDCDBBEAAABCCABDC' + // 1-25
-        'CBCBACCBBABCDCBCABACABCAA' + // 26-50
-        'BBABABBBBABABBA';            // 51-65
+        'BCCABBCDA CB'.replace(/\s+/g, '') + // 1-11:  B C C A B B C D A C B
+        'CBDD CABBDC'.replace(/\s+/g, '') + // 12-22: C B D D C A B B D C C
+        'BDDAC BACCB A'.replace(/\s+/g, '') + // 23-33: B D D A C B A C C B A
+        'DDDBB DABAB D'.replace(/\s+/g, '') + // 34-44: D D D B B D A B A B D
+        'CAAAC DBBBC A'.replace(/\s+/g, '') + // 45-55: C A A A C D B B B C A
+        'AAAAB CBACA'.replace(/\s+/g, '');   // 56-65: A A A A B C B A C A
 
       // Calibrated coordinate specification relative to the 4 outer black registration squares [0..1, 0..1]:
-      // TL = (0,0) [image: (0.148, 0.258)], TR = (1,0) [image: (0.768, 0.258)]
-      // BL = (0,1) [image: (0.148, 0.878)], BR = (1,1) [image: (0.768, 0.878)]
+      // TL = (0,0) [image: (0.148, 0.268)], TR = (1,0) [image: (0.769, 0.268)]
+      // BL = (0,1) [image: (0.148, 0.878)], BR = (1,1) [image: (0.769, 0.878)]
       const SHEET_MAP = {
         // Header boxes sitting immediately beside/above the TL and TR outer registration squares
-        nameBox: { x1: 0.048, y1: -0.025, x2: 0.405, y2: 0.032 },
-        classBox: { x1: 0.435, y1: -0.025, x2: 0.645, y2: 0.032 },
+        nameBox: { x1: 0.048, y1: -0.022, x2: 0.405, y2: 0.028 },
+        classBox: { x1: 0.435, y1: -0.022, x2: 0.645, y2: 0.028 },
 
-        // 4 Inner column-divider black squares used for constellation verification
+        // Inner column-divider & mid-perimeter black squares used for constellation verification
         innerAnchors: [
           { nx: 0.355, ny: 0.105 },
           { nx: 0.656, ny: 0.105 },
           { nx: 0.355, ny: 0.547 },
           { nx: 0.656, ny: 0.547 },
-          // Mid-left and mid-right perimeter squares (making 6 perimeter squares total)
           { nx: 0.000, ny: 0.500 },
           { nx: 1.000, ny: 0.500 },
         ],
@@ -534,10 +534,10 @@
         ],
 
         // Calibrated vertical row centers (relative to TL..BL height)
-        upperYStart: 0.144,
-        upperYEnd: 0.484,
-        lowerYStart: 0.585,
-        lowerYEnd: 0.925,
+        upperYStart: 0.130,
+        upperYEnd: 0.464,
+        lowerYStart: 0.562,
+        lowerYEnd: 0.896,
 
         // Bubble radius in canonical WARP_W units
         bubbleRadius: 14.5,
@@ -2332,6 +2332,28 @@
         });
 
         // File Input & Drag-and-Drop
+        dom.sheetFileInput.addEventListener('change', (e) => {
+          if (e.target.files && e.target.files.length > 0) {
+            processUploadedFiles(e.target.files);
+            e.target.value = '';
+          }
+        });
+
+        dom.dropZone.addEventListener('dragover', (e) => {
+          e.preventDefault();
+          dom.dropZone.classList.add('border-indigo-600', 'bg-indigo-100/70');
+        });
+        dom.dropZone.addEventListener('dragleave', () => {
+          dom.dropZone.classList.remove('border-indigo-600', 'bg-indigo-100/70');
+        });
+        dom.dropZone.addEventListener('drop', (e) => {
+          e.preventDefault();
+          dom.dropZone.classList.remove('border-indigo-600', 'bg-indigo-100/70');
+          if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+            processUploadedFiles(e.dataTransfer.files);
+          }
+        });
+
         // Camera Buttons & Interactive Viewfinder Dragging
         dom.btnResetCamBox.addEventListener('click', () => {
           resetCameraBox();
