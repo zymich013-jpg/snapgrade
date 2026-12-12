@@ -1,0 +1,1956 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SnapGrade OMR — 65-Item Answer Sheet Scanner</title>
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Google Fonts: Inter & JetBrains Mono -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet" />
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          },
+        },
+      },
+    };
+  </script>
+  <style>
+    /* Custom scrollbar & utility styling */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #f1f5f9;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #cbd5e1;
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #94a3b8;
+    }
+    .canvas-container {
+      touch-action: none;
+    }
+    @media print {
+      body * {
+        visibility: hidden;
+      }
+      #print-report-area,
+      #print-report-area * {
+        visibility: visible;
+      }
+      #print-report-area {
+        position: absolute;
+        left: 0;
+        top: 0;
+        width: 100%;
+        background: white !important;
+      }
+    }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-800 font-sans antialiased min-h-screen flex flex-col">
+
+  <!-- Toast Notification Banner (Replaces alert/confirm) -->
+  <div id="toast-container" class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+  <!-- Top Navigation Header -->
+  <header class="bg-indigo-950 text-white shadow-md sticky top-0 z-30">
+    <div class="max-w-[1600px] mx-auto px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-xl bg-indigo-500/20 border border-indigo-400/30 flex items-center justify-center text-indigo-300 shadow-inner">
+          <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+          </svg>
+        </div>
+        <div>
+          <div class="flex items-center gap-2">
+            <h1 class="text-lg sm:text-xl font-bold tracking-tight">SnapGrade OMR</h1>
+            <span class="px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wider bg-indigo-500/30 text-indigo-200 rounded-full border border-indigo-400/30">65-Item (A–F)</span>
+          </div>
+          <p class="text-xs text-indigo-200/80 hidden sm:block">Optical Mark Recognition &amp; Student Name Snippet Recorder</p>
+        </div>
+      </div>
+
+      <!-- Quick Stats & Mode Switcher -->
+      <div class="flex items-center gap-2 sm:gap-4">
+        <div class="hidden md:flex items-center gap-4 bg-indigo-900/60 px-3.5 py-1.5 rounded-xl border border-indigo-800/80 text-xs">
+          <div>
+            <span class="text-indigo-300">Active Key:</span>
+            <span id="header-key-count" class="font-mono font-bold text-white ml-1">65/65</span>
+          </div>
+          <div class="h-3.5 w-px bg-indigo-700"></div>
+          <div>
+            <span class="text-indigo-300">Max Score:</span>
+            <span id="header-max-score" class="font-mono font-bold text-emerald-300 ml-1">65 pts</span>
+          </div>
+          <div class="h-3.5 w-px bg-indigo-700"></div>
+          <div>
+            <span class="text-indigo-300">Scanned:</span>
+            <span id="header-scan-count" class="font-mono font-bold text-amber-300 ml-1">0</span>
+          </div>
+        </div>
+
+        <button id="btn-open-print-report" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs sm:text-sm font-medium transition border border-white/15">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z" />
+          </svg>
+          <span class="hidden sm:inline">Print Report</span>
+        </button>
+
+        <button id="btn-export-csv-top" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white text-xs sm:text-sm font-semibold shadow-sm transition">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+          </svg>
+          <span>Export CSV</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main 2-Column Teacher Workspace -->
+  <main class="flex-1 max-w-[1600px] w-full mx-auto px-4 sm:px-6 py-5 grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+
+    <!-- LEFT PANEL: Answer Key Setup (Items 1-65) -->
+    <section class="lg:col-span-4 xl:col-span-4 bg-white rounded-2xl shadow-sm border border-slate-200/90 overflow-hidden flex flex-col">
+      <div class="p-4 bg-slate-900 text-white flex items-center justify-between">
+        <div class="flex items-center gap-2">
+          <svg class="w-5 h-5 text-indigo-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4" />
+          </svg>
+          <h2 class="font-bold text-sm sm:text-base">1. Answer Key &amp; Sensitivity</h2>
+        </div>
+        <div class="flex items-center gap-1.5">
+          <button id="btn-sample-key" title="Load sample 65-item key" class="px-2.5 py-1 text-xs font-medium rounded-lg bg-slate-800 hover:bg-slate-700 text-indigo-300 border border-slate-700 transition">
+            Sample Key
+          </button>
+          <button id="btn-save-key" title="Save key to browser storage" class="px-2.5 py-1 text-xs font-semibold rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white transition">
+            Save Key
+          </button>
+        </div>
+      </div>
+
+      <!-- Quick Paste Key & Grading Settings -->
+      <div class="p-4 border-b border-slate-200 bg-slate-50/70 space-y-3">
+        <div>
+          <div class="flex items-center justify-between mb-1">
+            <label for="quick-key-input" class="text-xs font-semibold text-slate-700">Quick-Paste Answer String (A–F)</label>
+            <button id="btn-clear-key" class="text-[11px] font-medium text-rose-600 hover:text-rose-700">Clear All</button>
+          </div>
+          <div class="flex gap-2">
+            <input
+              id="quick-key-input"
+              type="text"
+              placeholder="Paste 65 letters e.g. BCDCAB... or 1:B, 2:C..."
+              class="flex-1 text-xs font-mono px-3 py-2 rounded-xl border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
+            />
+            <button id="btn-apply-quick-key" class="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-white text-xs font-semibold transition shrink-0">
+              Apply
+            </button>
+          </div>
+        </div>
+
+        <!-- Points per Item & Threshold Slider -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+          <div class="bg-white p-2.5 rounded-xl border border-slate-200">
+            <label for="points-per-item" class="block text-[11px] font-semibold text-slate-500 uppercase tracking-wider mb-1">Points / Item</label>
+            <input
+              id="points-per-item"
+              type="number"
+              min="0.5"
+              max="10"
+              step="0.5"
+              value="1"
+              class="w-full text-sm font-mono font-bold text-slate-800 bg-slate-50 px-2.5 py-1 rounded-lg border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+            />
+          </div>
+
+          <div class="bg-white p-2.5 rounded-xl border border-slate-200">
+            <div class="flex items-center justify-between mb-1">
+              <label for="threshold-slider" class="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">Shade Threshold</label>
+              <span id="threshold-value" class="text-xs font-mono font-bold text-indigo-600">42%</span>
+            </div>
+            <input
+              id="threshold-slider"
+              type="range"
+              min="15"
+              max="75"
+              value="42"
+              class="w-full accent-indigo-600 cursor-pointer"
+            />
+          </div>
+        </div>
+      </div>
+
+      <!-- Interactive 65-Item Answer Key Grid -->
+      <div class="px-3 py-2 bg-slate-100 border-b border-slate-200 flex items-center justify-between text-[11px] font-semibold text-slate-500 uppercase tracking-wider">
+        <span>Item #</span>
+        <span class="pr-4">Correct Choice (A – F)</span>
+      </div>
+      <div id="answer-key-list" class="divide-y divide-slate-100 max-h-[540px] overflow-y-auto px-2 py-1">
+        <!-- Populated dynamically by JS for items 1 to 65 -->
+      </div>
+    </section>
+
+    <!-- RIGHT PANEL: Scan & Grade Workspace + Results Table -->
+    <div class="lg:col-span-8 xl:col-span-8 space-y-5">
+
+      <!-- Scanner Card -->
+      <section class="bg-white rounded-2xl shadow-sm border border-slate-200/90 overflow-hidden">
+        <!-- Scanner Mode Tabs -->
+        <div class="p-3 sm:p-4 bg-slate-900 text-white flex flex-wrap items-center justify-between gap-3">
+          <div class="flex items-center gap-2">
+            <svg class="w-5 h-5 text-emerald-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z" />
+              <path stroke-linecap="round" stroke-linejoin="round" d="M15 13a3 3 0 11-6 0 3 3 0 016 0z" />
+            </svg>
+            <h2 class="font-bold text-sm sm:text-base">2. Scan &amp; Grade Workspace</h2>
+          </div>
+
+          <div class="flex items-center bg-slate-800 p-1 rounded-xl border border-slate-700">
+            <button id="tab-upload-mode" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-indigo-600 text-white shadow-sm transition">
+              Upload / Batch Scan
+            </button>
+            <button id="tab-camera-mode" class="px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-300 hover:text-white transition">
+              Live Camera
+            </button>
+          </div>
+        </div>
+
+        <!-- Mode A: File Upload / Drag & Drop -->
+        <div id="panel-upload-mode" class="p-4 sm:p-5 border-b border-slate-200 bg-slate-50/50">
+          <label
+            id="drop-zone"
+            for="sheet-file-input"
+            class="flex flex-col items-center justify-center w-full p-6 border-2 border-dashed border-indigo-300 hover:border-indigo-500 rounded-2xl bg-indigo-50/40 hover:bg-indigo-50/80 transition cursor-pointer text-center"
+          >
+            <div class="w-12 h-12 rounded-2xl bg-indigo-100 text-indigo-600 flex items-center justify-center mb-2.5">
+              <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12" />
+              </svg>
+            </div>
+            <p class="text-sm font-semibold text-slate-800">Click to select or drag &amp; drop scanned answer sheets</p>
+            <p class="text-xs text-slate-500 mt-1">Supports single or batch JPG, PNG, WEBP photos of the 65-item ZipGrade sheet</p>
+            <input id="sheet-file-input" type="file" accept="image/*" multiple class="hidden" />
+          </label>
+        </div>
+
+        <!-- Mode B: Live Camera Capture -->
+        <div id="panel-camera-mode" class="hidden p-4 sm:p-5 border-b border-slate-200 bg-slate-900">
+          <div class="relative max-w-md mx-auto rounded-2xl overflow-hidden bg-black border-2 border-slate-700 aspect-[3/4]">
+            <video id="camera-video" autoplay playsinline muted class="w-full h-full object-cover"></video>
+            <!-- On-screen Alignment Guide Overlay -->
+            <div class="absolute inset-0 pointer-events-none flex flex-col justify-between p-6">
+              <div class="flex justify-between">
+                <div class="w-8 h-8 border-t-4 border-l-4 border-emerald-400 rounded-tl-md"></div>
+                <div class="w-8 h-8 border-t-4 border-r-4 border-emerald-400 rounded-tr-md"></div>
+              </div>
+              <div class="text-center">
+                <span class="px-3 py-1 rounded-full bg-black/60 text-emerald-300 text-[11px] font-medium backdrop-blur-sm border border-emerald-500/30">
+                  Align the 4 black corner squares inside the green brackets
+                </span>
+              </div>
+              <div class="flex justify-between">
+                <div class="w-8 h-8 border-b-4 border-l-4 border-emerald-400 rounded-bl-md"></div>
+                <div class="w-8 h-8 border-b-4 border-r-4 border-emerald-400 rounded-br-md"></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="mt-4 flex flex-wrap items-center justify-center gap-3">
+            <button id="btn-switch-camera" class="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs sm:text-sm font-medium border border-slate-700 transition">
+              Switch Camera
+            </button>
+            <button id="btn-capture-photo" class="px-6 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white text-xs sm:text-sm font-bold shadow-lg shadow-emerald-500/20 flex items-center gap-2 transition">
+              <span class="w-3 h-3 rounded-full bg-white animate-pulse"></span>
+              Capture &amp; Grade Sheet
+            </button>
+          </div>
+        </div>
+
+        <!-- Visual OMR Inspection & Corner Fine-Tuning Workspace -->
+        <div id="omr-workspace" class="hidden p-4 sm:p-5 space-y-4">
+          <!-- Top Bar: Student Snippet + Score Card -->
+          <div class="grid grid-cols-1 md:grid-cols-12 gap-4 items-center bg-slate-50 p-3.5 rounded-2xl border border-slate-200">
+            <!-- Cropped Name & Class Snippets -->
+            <div class="md:col-span-7 flex flex-col sm:flex-row gap-3 items-start sm:items-center">
+              <div class="flex-1 w-full">
+                <span class="block text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">Captured Full Name Box</span>
+                <div class="bg-white border border-slate-300 rounded-xl p-1.5 shadow-inner flex items-center justify-center min-h-[46px]">
+                  <img id="preview-name-crop" alt="Cropped student name" class="max-h-11 w-auto object-contain rounded" />
+                </div>
+              </div>
+              <div class="w-full sm:w-40">
+                <span class="block text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">Captured Class</span>
+                <div class="bg-white border border-slate-300 rounded-xl p-1.5 shadow-inner flex items-center justify-center min-h-[46px]">
+                  <img id="preview-class-crop" alt="Cropped student class" class="max-h-11 w-auto object-contain rounded" />
+                </div>
+              </div>
+            </div>
+
+            <!-- Score Summary & Record Button -->
+            <div class="md:col-span-5 flex items-center justify-between md:justify-end gap-4 border-t md:border-t-0 pt-3 md:pt-0 border-slate-200">
+              <div class="text-left md:text-right">
+                <span class="block text-[10px] font-bold uppercase tracking-wider text-slate-400">Calculated Score</span>
+                <div class="flex items-baseline gap-2">
+                  <span id="preview-score-text" class="text-2xl sm:text-3xl font-extrabold font-mono text-indigo-700">0 / 65</span>
+                  <span id="preview-percent-text" class="text-xs font-bold px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-700">0%</span>
+                </div>
+                <span id="preview-status-detail" class="text-[11px] text-slate-500">0 correct · 0 wrong · 65 blank</span>
+              </div>
+
+              <button id="btn-record-current" class="px-4 py-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs sm:text-sm font-bold shadow-sm transition shrink-0">
+                Save to Records
+              </button>
+            </div>
+          </div>
+
+          <!-- Canvas View Controls -->
+          <div class="flex flex-wrap items-center justify-between gap-2 bg-slate-100 px-3.5 py-2 rounded-xl border border-slate-200">
+            <div class="flex items-center gap-2">
+              <button id="btn-view-graded" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-white text-slate-800 shadow-sm border border-slate-200 transition">
+                Graded Sheet Overlay
+              </button>
+              <button id="btn-view-corners" class="px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900 transition">
+                Adjust 4 Corners
+              </button>
+              <button id="btn-auto-detect" class="px-3 py-1.5 rounded-lg text-xs font-semibold text-indigo-600 hover:bg-indigo-50 transition">
+                Auto-Realign
+              </button>
+            </div>
+
+            <!-- Legend -->
+            <div class="flex flex-wrap items-center gap-3 text-[11px] font-medium text-slate-600">
+              <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full bg-emerald-500 inline-block"></span>Correct</span>
+              <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full bg-rose-500 inline-block"></span>Wrong</span>
+              <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full border-2 border-blue-600 inline-block"></span>Key</span>
+              <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full bg-amber-400 inline-block"></span>Blank/Multi</span>
+            </div>
+          </div>
+
+          <!-- Dual/Switchable Interactive Canvas Container -->
+          <div class="relative bg-slate-900 rounded-2xl overflow-hidden border border-slate-300 flex items-center justify-center p-2 sm:p-4 canvas-container">
+            <canvas id="graded-canvas" class="max-w-full max-h-[680px] w-auto h-auto rounded-lg shadow-lg"></canvas>
+            <canvas id="corner-canvas" class="hidden max-w-full max-h-[680px] w-auto h-auto rounded-lg shadow-lg cursor-crosshair"></canvas>
+          </div>
+          <p id="corner-help-text" class="hidden text-xs text-center text-amber-700 bg-amber-50 border border-amber-200 rounded-xl py-2 px-3">
+            <strong>Manual Corner Mode:</strong> Drag the 4 colored crosshairs onto the centers of the <strong>4 outer black registration squares</strong> (Top-Left beside Full Name, Top-Right, Bottom-Left, Bottom-Right). Grading updates automatically!
+          </p>
+        </div>
+      </section>
+
+      <!-- Recorded Scores & Student Name Snippets Table -->
+      <section class="bg-white rounded-2xl shadow-sm border border-slate-200/90 overflow-hidden">
+        <div class="p-4 bg-slate-900 text-white flex flex-wrap items-center justify-between gap-3">
+          <div class="flex items-center gap-2">
+            <svg class="w-5 h-5 text-amber-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+            </svg>
+            <h2 class="font-bold text-sm sm:text-base">3. Recorded Scores &amp; Student Name Snippets</h2>
+            <span id="records-badge" class="px-2 py-0.5 text-xs font-mono font-bold rounded-full bg-slate-800 text-amber-300 border border-slate-700">0</span>
+          </div>
+
+          <div class="flex items-center gap-2">
+            <button id="btn-export-csv" class="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold transition">
+              Download CSV
+            </button>
+            <button id="btn-clear-records" class="px-3 py-1.5 rounded-xl bg-rose-600/20 hover:bg-rose-600/30 text-rose-300 border border-rose-500/30 text-xs font-semibold transition">
+              Clear All
+            </button>
+          </div>
+        </div>
+
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse">
+            <thead>
+              <tr class="bg-slate-100 border-b border-slate-200 text-[11px] font-bold uppercase tracking-wider text-slate-600">
+                <th class="py-3 px-3 w-12 text-center">#</th>
+                <th class="py-3 px-3 min-w-[180px]">Captured Name Snippet</th>
+                <th class="py-3 px-3 min-w-[110px]">Class Snippet</th>
+                <th class="py-3 px-3 min-w-[160px]">Student Name (CSV)</th>
+                <th class="py-3 px-3 w-28 text-right">Score</th>
+                <th class="py-3 px-3 w-24 text-center">Percent</th>
+                <th class="py-3 px-3 w-28 text-center">Actions</th>
+              </tr>
+            </thead>
+            <tbody id="records-tbody" class="divide-y divide-slate-100 text-sm">
+              <tr id="empty-records-row">
+                <td colspan="7" class="py-10 px-4 text-center text-slate-400">
+                  <p class="font-medium text-slate-500">No answer sheets recorded yet.</p>
+                  <p class="text-xs mt-1">Upload an image or capture with your camera above to automatically extract the student's name snippet and score.</p>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+    </div>
+  </main>
+
+  <!-- Modal for Item-by-Item Breakdown Inspection -->
+  <div id="breakdown-modal" class="hidden fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-2xl max-w-3xl w-full max-h-[90vh] flex flex-col overflow-hidden border border-slate-200">
+      <div class="p-4 bg-slate-900 text-white flex items-center justify-between">
+        <div>
+          <h3 class="font-bold text-base">Item-by-Item Answer Breakdown</h3>
+          <p id="modal-subtitle" class="text-xs text-slate-300 mt-0.5">Scan #1</p>
+        </div>
+        <button id="btn-close-modal" class="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+          </svg>
+        </button>
+      </div>
+      <div class="p-4 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-4">
+        <div class="flex items-center gap-3">
+          <img id="modal-name-img" alt="Student Name" class="h-11 bg-white border border-slate-300 rounded-lg p-1" />
+          <img id="modal-class-img" alt="Student Class" class="h-11 bg-white border border-slate-300 rounded-lg p-1" />
+        </div>
+        <div id="modal-score-badge" class="text-right font-mono font-bold text-xl text-indigo-700">
+          0 / 65
+        </div>
+      </div>
+      <div id="modal-items-grid" class="p-4 overflow-y-auto grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2 text-xs">
+        <!-- Populated dynamically -->
+      </div>
+    </div>
+  </div>
+
+  <!-- Printable Visual Report Overlay -->
+  <div id="print-modal" class="hidden fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-2xl max-w-4xl w-full max-h-[92vh] flex flex-col overflow-hidden">
+      <div class="p-4 bg-slate-900 text-white flex items-center justify-between">
+        <h3 class="font-bold text-base">Printable Grade Report (Name Snippets &amp; Scores)</h3>
+        <div class="flex items-center gap-2">
+          <button id="btn-trigger-print" class="px-4 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-bold">
+            Print / Save as PDF
+          </button>
+          <button id="btn-close-print" class="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+            </svg>
+          </button>
+        </div>
+      </div>
+      <div id="print-report-area" class="p-6 overflow-y-auto bg-white text-slate-900 space-y-4">
+        <div class="border-b-2 border-slate-800 pb-3 flex items-center justify-between">
+          <div>
+            <h1 class="text-xl font-bold">SnapGrade OMR — Examination Score Sheet</h1>
+            <p class="text-xs text-slate-600" id="print-report-meta">65-Item Multiple Choice (A–F)</p>
+          </div>
+          <div class="text-right text-xs text-slate-600" id="print-report-date"></div>
+        </div>
+        <table class="w-full border-collapse border border-slate-300 text-sm">
+          <thead>
+            <tr class="bg-slate-100">
+              <th class="border border-slate-300 py-2 px-2 w-10 text-center">#</th>
+              <th class="border border-slate-300 py-2 px-3 text-left">Captured Handwritten Name</th>
+              <th class="border border-slate-300 py-2 px-3 text-left">Class</th>
+              <th class="border border-slate-300 py-2 px-3 text-left">Recorded Name</th>
+              <th class="border border-slate-300 py-2 px-3 text-right">Score</th>
+              <th class="border border-slate-300 py-2 px-3 text-center">%</th>
+            </tr>
+          </thead>
+          <tbody id="print-report-tbody"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- Application Logic (Pure Vanilla JS + Canvas OMR Engine) -->
+  <script>
+    (() => {
+      'use strict';
+
+      // =========================================================================
+      // 1. CONSTANTS & SHEET COORDINATE GEOMETRY (65-Item ZipGrade Layout)
+      // =========================================================================
+      const TOTAL_ITEMS = 65;
+      const CHOICES = ['A', 'B', 'C', 'D', 'E', 'F'];
+
+      // Canonical normalized sheet size after perspective warp (bounded by the 4 outer black squares)
+      // Plus extra top margin (TOP_PAD) so the Full Name & Class boxes just above the top markers are preserved!
+      const WARP_W = 1000;
+      const WARP_H = 1400;
+      const TOP_PAD = 110; // Pixels above the top-left & top-right registration squares
+      const FULL_H = WARP_H + TOP_PAD;
+
+      // Sample 65-item key matching typical test keys
+      const SAMPLE_KEY_STRING =
+        'BCDCBBCACDCDBBEAAABCCABDC' + // 1-25
+        'CBCBACCBBABCDCBCABACABCAA' + // 26-50
+        'BBABABBBBABABBA';            // 51-65
+
+      // Coordinate specification relative to the 4 outer black registration squares [0..1, 0..1]:
+      // TL = (0,0), TR = (1,0), BL = (0,1), BR = (1,1)
+      const SHEET_MAP = {
+        // Header boxes sitting slightly above the top-left & top-right registration squares
+        nameBox: { x1: 0.045, y1: -0.052, x2: 0.415, y2: 0.016 },
+        classBox: { x1: 0.430, y1: -0.052, x2: 0.655, y2: 0.016 },
+
+        // 3 Columns (x-range from bubble A center to bubble F center)
+        columns: [
+          { startItemUpper: 1, countUpper: 11, startItemLower: 12, countLower: 11, xA: 0.118, xF: 0.302 },
+          { startItemUpper: 23, countUpper: 11, startItemLower: 34, countLower: 11, xA: 0.428, xF: 0.612 },
+          { startItemUpper: 45, countUpper: 11, startItemLower: 56, countLower: 10, xA: 0.738, xF: 0.922 },
+        ],
+
+        // Vertical row centers (11 rows in upper block, 11 rows in lower block)
+        upperYStart: 0.123,
+        upperYEnd: 0.453,
+        lowerYStart: 0.543,
+        lowerYEnd: 0.873,
+
+        // Bubble radius in canonical WARP_W units
+        bubbleRadius: 13.5,
+      };
+
+      // =========================================================================
+      // 2. APPLICATION STATE
+      // =========================================================================
+      const state = {
+        answerKey: Array(TOTAL_ITEMS).fill(''),
+        pointsPerItem: 1,
+        thresholdPercent: 42,
+        records: [],
+        // Current active image & corner state
+        currentImage: null,
+        corners: null, // [{x, y}, {x, y}, {x, y}, {x, y}] in original image coordinates: TL, TR, BR, BL
+        draggingCornerIdx: -1,
+        lastEvaluation: null,
+        viewMode: 'graded', // 'graded' | 'corners'
+        // Camera state
+        cameraStream: null,
+        facingMode: 'environment',
+      };
+
+      // =========================================================================
+      // 3. DOM REFERENCES
+      // =========================================================================
+      const dom = {
+        toastContainer: document.getElementById('toast-container'),
+        headerKeyCount: document.getElementById('header-key-count'),
+        headerMaxScore: document.getElementById('header-max-score'),
+        headerScanCount: document.getElementById('header-scan-count'),
+        // Left Panel
+        quickKeyInput: document.getElementById('quick-key-input'),
+        btnApplyQuickKey: document.getElementById('btn-apply-quick-key'),
+        btnSampleKey: document.getElementById('btn-sample-key'),
+        btnSaveKey: document.getElementById('btn-save-key'),
+        btnClearKey: document.getElementById('btn-clear-key'),
+        pointsPerItem: document.getElementById('points-per-item'),
+        thresholdSlider: document.getElementById('threshold-slider'),
+        thresholdValue: document.getElementById('threshold-value'),
+        answerKeyList: document.getElementById('answer-key-list'),
+        // Scanner Controls
+        tabUploadMode: document.getElementById('tab-upload-mode'),
+        tabCameraMode: document.getElementById('tab-camera-mode'),
+        panelUploadMode: document.getElementById('panel-upload-mode'),
+        panelCameraMode: document.getElementById('panel-camera-mode'),
+        dropZone: document.getElementById('drop-zone'),
+        sheetFileInput: document.getElementById('sheet-file-input'),
+        cameraVideo: document.getElementById('camera-video'),
+        btnSwitchCamera: document.getElementById('btn-switch-camera'),
+        btnCapturePhoto: document.getElementById('btn-capture-photo'),
+        // Workspace
+        omrWorkspace: document.getElementById('omr-workspace'),
+        previewNameCrop: document.getElementById('preview-name-crop'),
+        previewClassCrop: document.getElementById('preview-class-crop'),
+        previewScoreText: document.getElementById('preview-score-text'),
+        previewPercentText: document.getElementById('preview-percent-text'),
+        previewStatusDetail: document.getElementById('preview-status-detail'),
+        btnRecordCurrent: document.getElementById('btn-record-current'),
+        btnViewGraded: document.getElementById('btn-view-graded'),
+        btnViewCorners: document.getElementById('btn-view-corners'),
+        btnAutoDetect: document.getElementById('btn-auto-detect'),
+        gradedCanvas: document.getElementById('graded-canvas'),
+        cornerCanvas: document.getElementById('corner-canvas'),
+        cornerHelpText: document.getElementById('corner-help-text'),
+        // Records Table
+        recordsBadge: document.getElementById('records-badge'),
+        recordsTbody: document.getElementById('records-tbody'),
+        emptyRecordsRow: document.getElementById('empty-records-row'),
+        btnExportCsv: document.getElementById('btn-export-csv'),
+        btnExportCsvTop: document.getElementById('btn-export-csv-top'),
+        btnClearRecords: document.getElementById('btn-clear-records'),
+        // Modals
+        breakdownModal: document.getElementById('breakdown-modal'),
+        btnCloseModal: document.getElementById('btn-close-modal'),
+        modalSubtitle: document.getElementById('modal-subtitle'),
+        modalNameImg: document.getElementById('modal-name-img'),
+        modalClassImg: document.getElementById('modal-class-img'),
+        modalScoreBadge: document.getElementById('modal-score-badge'),
+        modalItemsGrid: document.getElementById('modal-items-grid'),
+        // Print Modal
+        btnOpenPrintReport: document.getElementById('btn-open-print-report'),
+        printModal: document.getElementById('print-modal'),
+        btnClosePrint: document.getElementById('btn-close-print'),
+        btnTriggerPrint: document.getElementById('btn-trigger-print'),
+        printReportMeta: document.getElementById('print-report-meta'),
+        printReportDate: document.getElementById('print-report-date'),
+        printReportTbody: document.getElementById('print-report-tbody'),
+      };
+
+      // =========================================================================
+      // 4. UTILITY FUNCTIONS (TOASTS & STORAGE)
+      // =========================================================================
+      function showToast(message, type = 'info') {
+        const colors = {
+          info: 'bg-slate-900 text-white border-slate-700',
+          success: 'bg-emerald-700 text-white border-emerald-500',
+          warning: 'bg-amber-600 text-white border-amber-400',
+          error: 'bg-rose-700 text-white border-rose-500',
+        };
+        const toast = document.createElement('div');
+        toast.className = `pointer-events-auto px-4 py-2.5 rounded-xl shadow-lg border text-xs sm:text-sm font-medium transition-all duration-300 transform translate-y-2 opacity-0 ${colors[type] || colors.info}`;
+        toast.textContent = message;
+        dom.toastContainer.appendChild(toast);
+
+        requestAnimationFrame(() => {
+          toast.classList.remove('translate-y-2', 'opacity-0');
+        });
+
+        setTimeout(() => {
+          toast.classList.add('opacity-0', 'translate-y-2');
+          setTimeout(() => toast.remove(), 300);
+        }, 3200);
+      }
+
+      function saveToLocalStorage() {
+        try {
+          localStorage.setItem('snapgrade_omr_key_v1', JSON.stringify({
+            answerKey: state.answerKey,
+            pointsPerItem: state.pointsPerItem,
+            thresholdPercent: state.thresholdPercent,
+          }));
+          localStorage.setItem('snapgrade_omr_records_v1', JSON.stringify(state.records));
+        } catch (err) {
+          console.warn('LocalStorage quota warning:', err);
+        }
+      }
+
+      function loadFromLocalStorage() {
+        try {
+          const savedKey = localStorage.getItem('snapgrade_omr_key_v1');
+          if (savedKey) {
+            const parsed = JSON.parse(savedKey);
+            if (Array.isArray(parsed.answerKey) && parsed.answerKey.length === TOTAL_ITEMS) {
+              state.answerKey = parsed.answerKey;
+            }
+            if (typeof parsed.pointsPerItem === 'number') {
+              state.pointsPerItem = parsed.pointsPerItem;
+              dom.pointsPerItem.value = parsed.pointsPerItem;
+            }
+            if (typeof parsed.thresholdPercent === 'number') {
+              state.thresholdPercent = parsed.thresholdPercent;
+              dom.thresholdSlider.value = parsed.thresholdPercent;
+              dom.thresholdValue.textContent = `${parsed.thresholdPercent}%`;
+            }
+          } else {
+            // Default to sample key on first visit so teacher can immediately test
+            applyKeyString(SAMPLE_KEY_STRING, false);
+          }
+
+          const savedRecords = localStorage.getItem('snapgrade_omr_records_v1');
+          if (savedRecords) {
+            const parsedRecs = JSON.parse(savedRecords);
+            if (Array.isArray(parsedRecs)) {
+              state.records = parsedRecs;
+            }
+          }
+        } catch (err) {
+          console.warn('Error loading saved data:', err);
+          applyKeyString(SAMPLE_KEY_STRING, false);
+        }
+      }
+
+      // =========================================================================
+      // 5. ANSWER KEY UI & LOGIC
+      // =========================================================================
+      function renderAnswerKeyList() {
+        const fragment = document.createDocumentFragment();
+        for (let i = 0; i < TOTAL_ITEMS; i++) {
+          const itemNum = i + 1;
+          const currentChoice = state.answerKey[i];
+
+          const row = document.createElement('div');
+          row.className = 'flex items-center justify-between py-1.5 px-2 hover:bg-slate-50 rounded-lg transition';
+
+          const label = document.createElement('span');
+          label.className = 'w-9 font-mono text-xs font-bold text-slate-600';
+          label.textContent = `${itemNum}.`;
+          row.appendChild(label);
+
+          const btnGroup = document.createElement('div');
+          btnGroup.className = 'flex items-center gap-1';
+
+          CHOICES.forEach((choice) => {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            const isSelected = currentChoice === choice;
+            btn.className = isSelected
+              ? 'w-7 h-7 rounded-full text-xs font-bold bg-indigo-600 text-white shadow-sm transition'
+              : 'w-7 h-7 rounded-full text-xs font-semibold bg-slate-100 text-slate-600 hover:bg-indigo-100 hover:text-indigo-700 transition';
+            btn.textContent = choice;
+            btn.addEventListener('click', () => {
+              state.answerKey[i] = state.answerKey[i] === choice ? '' : choice;
+              renderAnswerKeyList();
+              updateHeaderStats();
+              if (state.currentImage && state.corners) {
+                gradeCurrentSheet(false);
+              }
+            });
+            btnGroup.appendChild(btn);
+          });
+
+          row.appendChild(btnGroup);
+          fragment.appendChild(row);
+        }
+
+        dom.answerKeyList.innerHTML = '';
+        dom.answerKeyList.appendChild(fragment);
+        updateHeaderStats();
+      }
+
+      function applyKeyString(rawStr, notify = true) {
+        const cleaned = rawStr.toUpperCase().trim();
+        if (!cleaned) return;
+
+        // Check if formatted like "1:B, 2:C" or plain sequence "BCDCAB..."
+        const pairMatches = [...cleaned.matchAll(/(\d{1,2})\s*[:=\-]\s*([A-F])/g)];
+        if (pairMatches.length > 0) {
+          pairMatches.forEach((m) => {
+            const idx = parseInt(m[1], 10) - 1;
+            if (idx >= 0 && idx < TOTAL_ITEMS) {
+              state.answerKey[idx] = m[2];
+            }
+          });
+        } else {
+          const lettersOnly = cleaned.replace(/[^A-F]/g, '');
+          for (let i = 0; i < Math.min(lettersOnly.length, TOTAL_ITEMS); i++) {
+            state.answerKey[i] = lettersOnly[i];
+          }
+        }
+
+        dom.quickKeyInput.value = state.answerKey.map((c) => c || '-').join('');
+        renderAnswerKeyList();
+        if (state.currentImage && state.corners) {
+          gradeCurrentSheet(false);
+        }
+        if (notify) {
+          showToast('Answer key updated!', 'success');
+        }
+      }
+
+      function updateHeaderStats() {
+        const setCount = state.answerKey.filter((c) => CHOICES.includes(c)).length;
+        const maxScore = setCount * state.pointsPerItem;
+        dom.headerKeyCount.textContent = `${setCount}/${TOTAL_ITEMS}`;
+        dom.headerMaxScore.textContent = `${maxScore} pts`;
+        dom.headerScanCount.textContent = state.records.length;
+        dom.recordsBadge.textContent = state.records.length;
+      }
+
+      // =========================================================================
+      // 6. COMPUTER VISION ENGINE: REGISTRATION SQUARE DETECTION & PERSPECTIVE WARP
+      // =========================================================================
+
+      /**
+       * Automatically locates the 4 outer black registration squares on the 65-item ZipGrade form.
+       * Uses adaptive integral-image thresholding + 4-connected component labeling filtered by
+       * squareness, area, and expected corner quadrants.
+       */
+      function detectRegistrationCorners(img) {
+        const maxDim = 900;
+        const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+        const w = Math.round(img.width * scale);
+        const h = Math.round(img.height * scale);
+
+        const offCanvas = document.createElement('canvas');
+        offCanvas.width = w;
+        offCanvas.height = h;
+        const ctx = offCanvas.getContext('2d', { willReadFrequently: true });
+        ctx.drawImage(img, 0, 0, w, h);
+
+        const imgData = ctx.getImageData(0, 0, w, h).data;
+        const gray = new Uint8Array(w * h);
+        for (let i = 0, p = 0; i < imgData.length; i += 4, p++) {
+          // Luminance grayscale
+          gray[p] = (imgData[i] * 77 + imgData[i + 1] * 150 + imgData[i + 2] * 29) >> 8;
+        }
+
+        // Compute Integral Image for fast adaptive local mean thresholding
+        const integral = new Uint32Array((w + 1) * (h + 1));
+        for (let y = 0; y < h; y++) {
+          let rowSum = 0;
+          for (let x = 0; x < w; x++) {
+            rowSum += gray[y * w + x];
+            integral[(y + 1) * (w + 1) + (x + 1)] = integral[y * (w + 1) + (x + 1)] + rowSum;
+          }
+        }
+
+        // Adaptive threshold: pixel is "dark" if significantly darker than local neighborhood
+        const binary = new Uint8Array(w * h);
+        const radius = Math.max(12, Math.round(Math.min(w, h) * 0.035));
+        for (let y = 0; y < h; y++) {
+          const y1 = Math.max(0, y - radius);
+          const y2 = Math.min(h - 1, y + radius);
+          for (let x = 0; x < w; x++) {
+            const x1 = Math.max(0, x - radius);
+            const x2 = Math.min(w - 1, x + radius);
+            const count = (x2 - x1 + 1) * (y2 - y1 + 1);
+            const sum =
+              integral[(y2 + 1) * (w + 1) + (x2 + 1)] -
+              integral[y1 * (w + 1) + (x2 + 1)] -
+              integral[(y2 + 1) * (w + 1) + x1] +
+              integral[y1 * (w + 1) + x1];
+            const localMean = sum / count;
+            const val = gray[y * w + x];
+            // Must be both locally darker and reasonably dark overall (< 165)
+            if (val < localMean * 0.72 && val < 165) {
+              binary[y * w + x] = 1;
+            }
+          }
+        }
+
+        // Connected Component Labeling (BFS) to find solid dark square markers
+        const visited = new Uint8Array(w * h);
+        const candidates = [];
+        const queue = new Int32Array(w * h);
+
+        const minArea = (w * h) * 0.00012; // ~0.012% of image area
+        const maxArea = (w * h) * 0.0045;  // ~0.45% of image area
+
+        for (let y = 2; y < h - 2; y++) {
+          for (let x = 2; x < w - 2; x++) {
+            const startIdx = y * w + x;
+            if (binary[startIdx] === 1 && visited[startIdx] === 0) {
+              let head = 0;
+              let tail = 0;
+              queue[tail++] = startIdx;
+              visited[startIdx] = 1;
+
+              let minX = x, maxX = x, minY = y, maxY = y;
+              let sumX = 0, sumY = 0, area = 0;
+
+              while (head < tail) {
+                const curr = queue[head++];
+                const cx = curr % w;
+                const cy = (curr - cx) / w;
+
+                area++;
+                sumX += cx;
+                sumY += cy;
+                if (cx < minX) minX = cx;
+                if (cx > maxX) maxX = cx;
+                if (cy < minY) minY = cy;
+                if (cy > maxY) maxY = cy;
+
+                // 4-neighbors
+                if (cx > 0 && binary[curr - 1] && !visited[curr - 1]) {
+                  visited[curr - 1] = 1;
+                  queue[tail++] = curr - 1;
+                }
+                if (cx < w - 1 && binary[curr + 1] && !visited[curr + 1]) {
+                  visited[curr + 1] = 1;
+                  queue[tail++] = curr + 1;
+                }
+                if (cy > 0 && binary[curr - w] && !visited[curr - w]) {
+                  visited[curr - w] = 1;
+                  queue[tail++] = curr - w;
+                }
+                if (cy < h - 1 && binary[curr + w] && !visited[curr + w]) {
+                  visited[curr + w] = 1;
+                  queue[tail++] = curr + w;
+                }
+              }
+
+              if (area >= minArea && area <= maxArea) {
+                const bw = maxX - minX + 1;
+                const bh = maxY - minY + 1;
+                const aspect = bw / bh;
+                const fillRatio = area / (bw * bh);
+
+                // Registration squares have aspect ratio near 1.0 and high solid fill (> 0.65)
+                if (aspect >= 0.68 && aspect <= 1.45 && fillRatio >= 0.65) {
+                  candidates.push({
+                    cx: (sumX / area) / scale,
+                    cy: (sumY / area) / scale,
+                    nx: (sumX / area) / w,
+                    ny: (sumY / area) / h,
+                    area,
+                    fillRatio,
+                  });
+                }
+              }
+            }
+          }
+        }
+
+        // Expected normalized positions of the 4 outer black squares on the ZipGrade sheet:
+        // TL: (~0.145, ~0.258), TR: (~0.768, ~0.258), BR: (~0.768, ~0.878), BL: (~0.145, ~0.878)
+        // We search within generous windows around each quadrant so slightly cropped or tilted photos still match!
+        const targets = [
+          { name: 'TL', tx: 0.16, ty: 0.25, minX: 0.02, maxX: 0.35, minY: 0.08, maxY: 0.42 },
+          { name: 'TR', tx: 0.78, ty: 0.25, minX: 0.62, maxX: 0.98, minY: 0.08, maxY: 0.42 },
+          { name: 'BR', tx: 0.78, ty: 0.88, minX: 0.62, maxX: 0.98, minY: 0.68, maxY: 0.98 },
+          { name: 'BL', tx: 0.16, ty: 0.88, minX: 0.02, maxX: 0.35, minY: 0.68, maxY: 0.98 },
+        ];
+
+        const detected = targets.map((t) => {
+          let best = null;
+          let bestScore = Infinity;
+
+          for (const c of candidates) {
+            if (c.nx >= t.minX && c.nx <= t.maxX && c.ny >= t.minY && c.ny <= t.maxY) {
+              const dist = Math.hypot(c.nx - t.tx, c.ny - t.ty);
+              // Prefer candidates closest to expected position with solid squareness
+              const score = dist - c.fillRatio * 0.05;
+              if (score < bestScore) {
+                bestScore = score;
+                best = c;
+              }
+            }
+          }
+
+          if (best) {
+            return { x: best.cx, y: best.cy, auto: true };
+          }
+          // Fallback to default proportion if obscured
+          return { x: t.tx * img.width, y: t.ty * img.height, auto: false };
+        });
+
+        // Sanity check: if TL and TR were found, refine BL/BR alignment if one was missed
+        return detected;
+      }
+
+      /**
+       * Computes a 3x3 Homography matrix mapping canonical destination points (u, v)
+       * to source image points (x, y) so we can perform inverse-mapped perspective warping.
+       */
+      function computeHomography(srcPts, dstPts) {
+        // Solve 8x8 linear system A * h = b using Gaussian elimination
+        const A = [];
+        const b = [];
+
+        for (let i = 0; i < 4; i++) {
+          const x = dstPts[i].x;
+          const y = dstPts[i].y;
+          const u = srcPts[i].x;
+          const v = srcPts[i].y;
+
+          A.push([x, y, 1, 0, 0, 0, -u * x, -u * y]);
+          b.push(u);
+
+          A.push([0, 0, 0, x, y, 1, -v * x, -v * y]);
+          b.push(v);
+        }
+
+        const n = 8;
+        for (let i = 0; i < n; i++) {
+          let maxRow = i;
+          for (let k = i + 1; k < n; k++) {
+            if (Math.abs(A[k][i]) > Math.abs(A[maxRow][i])) {
+              maxRow = k;
+            }
+          }
+          [A[i], A[maxRow]] = [A[maxRow], A[i]];
+          [b[i], b[maxRow]] = [b[maxRow], b[i]];
+
+          const pivot = A[i][i] || 1e-10;
+          for (let j = i; j < n; j++) A[i][j] /= pivot;
+          b[i] /= pivot;
+
+          for (let k = 0; k < n; k++) {
+            if (k !== i) {
+              const factor = A[k][i];
+              for (let j = i; j < n; j++) {
+                A[k][j] -= factor * A[i][j];
+              }
+              b[k] -= factor * b[i];
+            }
+          }
+        }
+
+        return [
+          b[0], b[1], b[2],
+          b[3], b[4], b[5],
+          b[6], b[7], 1,
+        ];
+      }
+
+      /**
+       * Warps the source image into canonical normalized sheet space (WARP_W x FULL_H)
+       * where (0, TOP_PAD) = Top-Left marker center and (WARP_W, TOP_PAD + WARP_H) = Bottom-Right marker center.
+       */
+      function warpSheetToCanonical(img, corners) {
+        // Read source image pixels
+        const srcCanvas = document.createElement('canvas');
+        srcCanvas.width = img.width;
+        srcCanvas.height = img.height;
+        const srcCtx = srcCanvas.getContext('2d', { willReadFrequently: true });
+        srcCtx.drawImage(img, 0, 0);
+        const srcData = srcCtx.getImageData(0, 0, img.width, img.height).data;
+
+        // Destination points in canonical canvas (with TOP_PAD offset for Full Name & Class boxes)
+        const dstPts = [
+          { x: 0, y: TOP_PAD },                  // TL
+          { x: WARP_W, y: TOP_PAD },             // TR
+          { x: WARP_W, y: TOP_PAD + WARP_H },    // BR
+          { x: 0, y: TOP_PAD + WARP_H },         // BL
+        ];
+
+        const H = computeHomography(corners, dstPts);
+
+        const outCanvas = document.createElement('canvas');
+        outCanvas.width = WARP_W;
+        outCanvas.height = FULL_H;
+        const outCtx = outCanvas.getContext('2d', { willReadFrequently: true });
+        const outImgData = outCtx.createImageData(WARP_W, FULL_H);
+        const dstPixels = outImgData.data;
+
+        const sw = img.width;
+        const sh = img.height;
+
+        for (let dy = 0; dy < FULL_H; dy++) {
+          for (let dx = 0; dx < WARP_W; dx++) {
+            const denom = H[6] * dx + H[7] * dy + H[8];
+            const sx = (H[0] * dx + H[1] * dy + H[2]) / denom;
+            const sy = (H[3] * dx + H[4] * dy + H[5]) / denom;
+
+            const outIdx = (dy * WARP_W + dx) * 4;
+
+            if (sx >= 0 && sx < sw - 1 && sy >= 0 && sy < sh - 1) {
+              // Bilinear interpolation for crisp text & bubble edges
+              const x0 = sx | 0;
+              const y0 = sy | 0;
+              const fx = sx - x0;
+              const fy = sy - y0;
+              const w00 = (1 - fx) * (1 - fy);
+              const w10 = fx * (1 - fy);
+              const w01 = (1 - fx) * fy;
+              const w11 = fx * fy;
+
+              const idx00 = (y0 * sw + x0) * 4;
+              const idx10 = idx00 + 4;
+              const idx01 = idx00 + sw * 4;
+              const idx11 = idx01 + 4;
+
+              dstPixels[outIdx] = srcData[idx00] * w00 + srcData[idx10] * w10 + srcData[idx01] * w01 + srcData[idx11] * w11;
+              dstPixels[outIdx + 1] = srcData[idx00 + 1] * w00 + srcData[idx10 + 1] * w10 + srcData[idx01 + 1] * w01 + srcData[idx11 + 1] * w11;
+              dstPixels[outIdx + 2] = srcData[idx00 + 2] * w00 + srcData[idx10 + 2] * w10 + srcData[idx01 + 2] * w01 + srcData[idx11 + 2] * w11;
+              dstPixels[outIdx + 3] = 255;
+            } else {
+              dstPixels[outIdx] = 245;
+              dstPixels[outIdx + 1] = 245;
+              dstPixels[outIdx + 2] = 245;
+              dstPixels[outIdx + 3] = 255;
+            }
+          }
+        }
+
+        outCtx.putImageData(outImgData, 0, 0);
+        return outCanvas;
+      }
+
+      // =========================================================================
+      // 7. BUBBLE EVALUATION & HEADER CROPPING
+      // =========================================================================
+      function cropBoxDataUrl(canonicalCanvas, boxSpec) {
+        const x = Math.max(0, Math.round(boxSpec.x1 * WARP_W));
+        const y = Math.max(0, Math.round(TOP_PAD + boxSpec.y1 * WARP_H));
+        const w = Math.min(WARP_W - x, Math.round((boxSpec.x2 - boxSpec.x1) * WARP_W));
+        const h = Math.min(FULL_H - y, Math.round((boxSpec.y2 - boxSpec.y1) * WARP_H));
+
+        const cropCanvas = document.createElement('canvas');
+        cropCanvas.width = w;
+        cropCanvas.height = h;
+        const ctx = cropCanvas.getContext('2d');
+        ctx.drawImage(canonicalCanvas, x, y, w, h, 0, 0, w, h);
+        return cropCanvas.toDataURL('image/jpeg', 0.9);
+      }
+
+      function evaluateBubblesAndDraw(canonicalCanvas) {
+        const ctx = canonicalCanvas.getContext('2d', { willReadFrequently: true });
+        const imgData = ctx.getImageData(0, 0, WARP_W, FULL_H).data;
+
+        // Build grayscale array of the warped sheet
+        const gray = new Float32Array(WARP_W * FULL_H);
+        for (let i = 0, p = 0; i < imgData.length; i += 4, p++) {
+          gray[p] = imgData[i] * 0.299 + imgData[i + 1] * 0.587 + imgData[i + 2] * 0.114;
+        }
+
+        // Crop Full Name and Class snippets BEFORE drawing visual grading circles onto canvas
+        const nameDataUrl = cropBoxDataUrl(canonicalCanvas, SHEET_MAP.nameBox);
+        const classDataUrl = cropBoxDataUrl(canonicalCanvas, SHEET_MAP.classBox);
+
+        // Draw subtle dashed guide boxes around Name & Class on the preview canvas
+        ctx.save();
+        ctx.strokeStyle = 'rgba(79, 70, 229, 0.75)';
+        ctx.lineWidth = 2;
+        ctx.setLineDash([6, 4]);
+        [SHEET_MAP.nameBox, SHEET_MAP.classBox].forEach((b) => {
+          ctx.strokeRect(
+            b.x1 * WARP_W,
+            TOP_PAD + b.y1 * WARP_H,
+            (b.x2 - b.x1) * WARP_W,
+            (b.y2 - b.y1) * WARP_H
+          );
+        });
+        ctx.restore();
+
+        // Build coordinates for all 65 items
+        const itemCoords = [];
+        SHEET_MAP.columns.forEach((col) => {
+          // Upper block (11 rows)
+          for (let r = 0; r < col.countUpper; r++) {
+            const itemNum = col.startItemUpper + r;
+            const ny = SHEET_MAP.upperYStart + (r / 10) * (SHEET_MAP.upperYEnd - SHEET_MAP.upperYStart);
+            const cy = TOP_PAD + ny * WARP_H;
+            const bubbles = CHOICES.map((choice, cIdx) => {
+              const nx = col.xA + (cIdx / 5) * (col.xF - col.xA);
+              return { choice, cx: nx * WARP_W, cy };
+            });
+            itemCoords.push({ itemNum, bubbles });
+          }
+
+          // Lower block (11 rows for cols 1 & 2, 10 rows for col 3)
+          for (let r = 0; r < col.countLower; r++) {
+            const itemNum = col.startItemLower + r;
+            const ny = SHEET_MAP.lowerYStart + (r / 10) * (SHEET_MAP.lowerYEnd - SHEET_MAP.lowerYStart);
+            const cy = TOP_PAD + ny * WARP_H;
+            const bubbles = CHOICES.map((choice, cIdx) => {
+              const nx = col.xA + (cIdx / 5) * (col.xF - col.xA);
+              return { choice, cx: nx * WARP_W, cy };
+            });
+            itemCoords.push({ itemNum, bubbles });
+          }
+        });
+
+        itemCoords.sort((a, b) => a.itemNum - b.itemNum);
+
+        const radius = SHEET_MAP.bubbleRadius;
+        const innerR = radius * 0.78;
+        const thresholdRatio = state.thresholdPercent / 100;
+
+        let correctCount = 0;
+        let wrongCount = 0;
+        let blankOrMultiCount = 0;
+        const responses = [];
+
+        itemCoords.forEach((item) => {
+          const idx = item.itemNum - 1;
+          const keyChoice = state.answerKey[idx] || '';
+
+          // Estimate local paper background brightness around this row
+          const rowY = Math.round(item.bubbles[0].cy);
+          const minX = Math.max(0, Math.round(item.bubbles[0].cx - radius * 1.8));
+          const maxX = Math.min(WARP_W - 1, Math.round(item.bubbles[5].cx + radius * 1.8));
+          const sampleVals = [];
+          for (let sy = Math.max(0, rowY - 18); sy <= Math.min(FULL_H - 1, rowY + 18); sy += 3) {
+            for (let sx = minX; sx <= maxX; sx += 4) {
+              sampleVals.push(gray[sy * WARP_W + sx]);
+            }
+          }
+          sampleVals.sort((a, b) => a - b);
+          // 82nd percentile represents clean unshaded paper brightness in that row
+          const paperWhite = sampleVals[Math.floor(sampleVals.length * 0.82)] || 235;
+          const darkCutoff = paperWhite * 0.74;
+
+          // Measure darkness fill ratio inside each of the 6 bubbles (A-F)
+          const bubbleMetrics = item.bubbles.map((b) => {
+            let totalPx = 0;
+            let darkPx = 0;
+            let intensitySum = 0;
+
+            const x0 = Math.max(0, Math.floor(b.cx - innerR));
+            const x1 = Math.min(WARP_W - 1, Math.ceil(b.cx + innerR));
+            const y0 = Math.max(0, Math.floor(b.cy - innerR));
+            const y1 = Math.min(FULL_H - 1, Math.ceil(b.cy + innerR));
+
+            for (let py = y0; py <= y1; py++) {
+              for (let px = x0; px <= x1; px++) {
+                const dist = Math.hypot(px - b.cx, py - b.cy);
+                if (dist <= innerR) {
+                  totalPx++;
+                  const g = gray[py * WARP_W + px];
+                  if (g < darkCutoff) {
+                    darkPx++;
+                  }
+                  intensitySum += Math.max(0, paperWhite - g) / Math.max(1, paperWhite);
+                }
+              }
+            }
+
+            const fillRatio = totalPx > 0 ? darkPx / totalPx : 0;
+            const avgDarkness = totalPx > 0 ? intensitySum / totalPx : 0;
+            // Combined score accounts for solid pencil/pen fill and crispness
+            const score = fillRatio * 0.75 + avgDarkness * 0.35;
+            return { ...b, fillRatio, score };
+          });
+
+          // Determine shaded bubble(s)
+          const shaded = bubbleMetrics.filter((m) => m.score >= thresholdRatio);
+          // Sort descending by darkness
+          shaded.sort((a, b) => b.score - a.score);
+
+          let studentChoice = '';
+          let status = 'blank'; // 'correct' | 'wrong' | 'blank' | 'multi'
+
+          if (shaded.length === 1) {
+            studentChoice = shaded[0].choice;
+          } else if (shaded.length > 1) {
+            // If top mark is substantially darker than a faint stray smudge, accept top mark
+            if (shaded[0].score - shaded[1].score > 0.22) {
+              studentChoice = shaded[0].choice;
+            } else {
+              studentChoice = shaded.map((s) => s.choice).join('/');
+              status = 'multi';
+            }
+          }
+
+          if (status !== 'multi') {
+            if (!studentChoice) {
+              status = 'blank';
+              blankOrMultiCount++;
+            } else if (!keyChoice) {
+              status = 'unkeyed';
+            } else if (studentChoice === keyChoice) {
+              status = 'correct';
+              correctCount++;
+            } else {
+              status = 'wrong';
+              wrongCount++;
+            }
+          } else {
+            blankOrMultiCount++;
+          }
+
+          responses.push({
+            itemNum: item.itemNum,
+            studentChoice,
+            keyChoice,
+            status,
+          });
+
+          // Draw color-coded visual feedback circles on canonicalCanvas
+          item.bubbles.forEach((b) => {
+            const isKey = b.choice === keyChoice;
+            const isStudent = studentChoice.split('/').includes(b.choice);
+
+            ctx.save();
+            if (isStudent && status === 'correct') {
+              // Solid green highlight + crisp check ring
+              ctx.fillStyle = 'rgba(16, 185, 129, 0.38)';
+              ctx.strokeStyle = '#059669';
+              ctx.lineWidth = 3;
+              ctx.beginPath();
+              ctx.arc(b.cx, b.cy, radius, 0, Math.PI * 2);
+              ctx.fill();
+              ctx.stroke();
+            } else if (isStudent && (status === 'wrong' || status === 'multi')) {
+              // Red highlight on wrong/double-shaded mark
+              ctx.fillStyle = status === 'multi' ? 'rgba(245, 158, 11, 0.38)' : 'rgba(239, 68, 68, 0.38)';
+              ctx.strokeStyle = status === 'multi' ? '#d97706' : '#dc2626';
+              ctx.lineWidth = 3;
+              ctx.beginPath();
+              ctx.arc(b.cx, b.cy, radius, 0, Math.PI * 2);
+              ctx.fill();
+              ctx.stroke();
+            } else if (isStudent && status === 'unkeyed') {
+              ctx.strokeStyle = '#6366f1';
+              ctx.lineWidth = 2.5;
+              ctx.beginPath();
+              ctx.arc(b.cx, b.cy, radius, 0, Math.PI * 2);
+              ctx.stroke();
+            }
+
+            // If student missed or got it wrong, outline the true answer key in blue
+            if (isKey && status !== 'correct') {
+              ctx.strokeStyle = '#2563eb';
+              ctx.lineWidth = 3;
+              ctx.beginPath();
+              ctx.arc(b.cx, b.cy, radius + 2, 0, Math.PI * 2);
+              ctx.stroke();
+            }
+            ctx.restore();
+          });
+        });
+
+        const activeKeyTotal = state.answerKey.filter((c) => CHOICES.includes(c)).length || TOTAL_ITEMS;
+        const rawPoints = correctCount * state.pointsPerItem;
+        const maxPoints = activeKeyTotal * state.pointsPerItem;
+        const percentage = maxPoints > 0 ? ((rawPoints / maxPoints) * 100).toFixed(1) : '0.0';
+
+        return {
+          nameDataUrl,
+          classDataUrl,
+          correctCount,
+          wrongCount,
+          blankOrMultiCount,
+          rawPoints,
+          maxPoints,
+          percentage,
+          responses,
+          gradedDataUrl: canonicalCanvas.toDataURL('image/jpeg', 0.88),
+        };
+      }
+
+      // =========================================================================
+      // 8. CORNER EDITOR & INTERACTIVE CANVAS RENDERING
+      // =========================================================================
+      function drawCornerEditor() {
+        if (!state.currentImage || !state.corners) return;
+        const img = state.currentImage;
+        const canvas = dom.cornerCanvas;
+        canvas.width = img.width;
+        canvas.height = img.height;
+        const ctx = canvas.getContext('2d');
+
+        ctx.drawImage(img, 0, 0);
+
+        // Darken outside polygon slightly
+        ctx.save();
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.32)';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+        // Cut out polygon interior cleanly
+        ctx.beginPath();
+        ctx.moveTo(state.corners[0].x, state.corners[0].y);
+        for (let i = 1; i < 4; i++) {
+          ctx.lineTo(state.corners[i].x, state.corners[i].y);
+        }
+        ctx.closePath();
+        ctx.clip();
+        ctx.drawImage(img, 0, 0);
+        ctx.restore();
+
+        // Draw connecting quadrilateral boundary
+        ctx.save();
+        ctx.strokeStyle = '#10b981';
+        ctx.lineWidth = Math.max(3, img.width * 0.004);
+        ctx.beginPath();
+        ctx.moveTo(state.corners[0].x, state.corners[0].y);
+        for (let i = 1; i < 4; i++) {
+          ctx.lineTo(state.corners[i].x, state.corners[i].y);
+        }
+        ctx.closePath();
+        ctx.stroke();
+
+        // Draw 4 draggable corner handles
+        const labels = ['TL', 'TR', 'BR', 'BL'];
+        const handleRadius = Math.max(18, img.width * 0.022);
+
+        state.corners.forEach((pt, idx) => {
+          ctx.beginPath();
+          ctx.arc(pt.x, pt.y, handleRadius, 0, Math.PI * 2);
+          ctx.fillStyle = idx === state.draggingCornerIdx ? 'rgba(245, 158, 11, 0.85)' : 'rgba(79, 70, 229, 0.85)';
+          ctx.fill();
+          ctx.lineWidth = Math.max(3, img.width * 0.004);
+          ctx.strokeStyle = '#ffffff';
+          ctx.stroke();
+
+          // Crosshair inside handle
+          ctx.beginPath();
+          ctx.moveTo(pt.x - handleRadius * 0.6, pt.y);
+          ctx.lineTo(pt.x + handleRadius * 0.6, pt.y);
+          ctx.moveTo(pt.x, pt.y - handleRadius * 0.6);
+          ctx.lineTo(pt.x, pt.y + handleRadius * 0.6);
+          ctx.strokeStyle = '#ffffff';
+          ctx.lineWidth = 2;
+          ctx.stroke();
+
+          // Label badge
+          ctx.font = `bold ${Math.max(14, Math.round(img.width * 0.018))}px Inter, sans-serif`;
+          ctx.fillStyle = '#ffffff';
+          ctx.fillText(labels[idx], pt.x + handleRadius + 6, pt.y + 5);
+        });
+        ctx.restore();
+      }
+
+      function gradeCurrentSheet(autoRecord = false) {
+        if (!state.currentImage || !state.corners) return null;
+
+        const canonicalCanvas = warpSheetToCanonical(state.currentImage, state.corners);
+        const evaluation = evaluateBubblesAndDraw(canonicalCanvas);
+        state.lastEvaluation = evaluation;
+
+        // Display on Graded Canvas
+        dom.gradedCanvas.width = WARP_W;
+        dom.gradedCanvas.height = FULL_H;
+        const gCtx = dom.gradedCanvas.getContext('2d');
+        gCtx.drawImage(canonicalCanvas, 0, 0);
+
+        // Update Top Snippet & Score Preview UI
+        dom.previewNameCrop.src = evaluation.nameDataUrl;
+        dom.previewClassCrop.src = evaluation.classDataUrl;
+        dom.previewScoreText.textContent = `${evaluation.rawPoints} / ${evaluation.maxPoints}`;
+        dom.previewPercentText.textContent = `${evaluation.percentage}%`;
+        dom.previewStatusDetail.textContent = `${evaluation.correctCount} correct · ${evaluation.wrongCount} wrong · ${evaluation.blankOrMultiCount} blank/multi`;
+
+        dom.omrWorkspace.classList.remove('hidden');
+        drawCornerEditor();
+
+        if (autoRecord) {
+          addEvaluationToRecords(evaluation);
+        }
+
+        return evaluation;
+      }
+
+      function setWorkspaceView(mode) {
+        state.viewMode = mode;
+        if (mode === 'graded') {
+          dom.gradedCanvas.classList.remove('hidden');
+          dom.cornerCanvas.classList.add('hidden');
+          dom.cornerHelpText.classList.add('hidden');
+          dom.btnViewGraded.className = 'px-3 py-1.5 rounded-lg text-xs font-semibold bg-white text-slate-800 shadow-sm border border-slate-200 transition';
+          dom.btnViewCorners.className = 'px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900 transition';
+        } else {
+          dom.gradedCanvas.classList.add('hidden');
+          dom.cornerCanvas.classList.remove('hidden');
+          dom.cornerHelpText.classList.remove('hidden');
+          dom.btnViewCorners.className = 'px-3 py-1.5 rounded-lg text-xs font-semibold bg-indigo-600 text-white shadow-sm transition';
+          dom.btnViewGraded.className = 'px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900 transition';
+          drawCornerEditor();
+        }
+      }
+
+      // Pointer / Touch Dragging for 4-Corner Fine Tuning
+      function getCanvasCoords(canvas, clientX, clientY) {
+        const rect = canvas.getBoundingClientRect();
+        const scaleX = canvas.width / rect.width;
+        const scaleY = canvas.height / rect.height;
+        return {
+          x: (clientX - rect.left) * scaleX,
+          y: (clientY - rect.top) * scaleY,
+        };
+      }
+
+      function handleCornerPointerDown(clientX, clientY) {
+        if (!state.corners || state.viewMode !== 'corners') return;
+        const pos = getCanvasCoords(dom.cornerCanvas, clientX, clientY);
+        const hitRadius = Math.max(36, dom.cornerCanvas.width * 0.05);
+
+        let closestIdx = -1;
+        let minDist = Infinity;
+        state.corners.forEach((pt, idx) => {
+          const d = Math.hypot(pt.x - pos.x, pt.y - pos.y);
+          if (d < hitRadius && d < minDist) {
+            minDist = d;
+            closestIdx = idx;
+          }
+        });
+
+        state.draggingCornerIdx = closestIdx;
+        drawCornerEditor();
+      }
+
+      function handleCornerPointerMove(clientX, clientY) {
+        if (state.draggingCornerIdx === -1 || !state.corners) return;
+        const pos = getCanvasCoords(dom.cornerCanvas, clientX, clientY);
+        state.corners[state.draggingCornerIdx] = {
+          x: Math.max(0, Math.min(dom.cornerCanvas.width, pos.x)),
+          y: Math.max(0, Math.min(dom.cornerCanvas.height, pos.y)),
+        };
+        drawCornerEditor();
+      }
+
+      function handleCornerPointerUp() {
+        if (state.draggingCornerIdx !== -1) {
+          state.draggingCornerIdx = -1;
+          gradeCurrentSheet(false);
+        }
+      }
+
+      // =========================================================================
+      // 9. IMAGE LOADING & BATCH PROCESSING
+      // =========================================================================
+      function loadImageFromUrl(url) {
+        return new Promise((resolve, reject) => {
+          const img = new Image();
+          img.onload = () => resolve(img);
+          img.onerror = reject;
+          img.src = url;
+        });
+      }
+
+      async function processUploadedFiles(fileList) {
+        const files = Array.from(fileList).filter((f) => f.type.startsWith('image/'));
+        if (files.length === 0) {
+          showToast('Please select valid image files (JPG, PNG, WEBP).', 'warning');
+          return;
+        }
+
+        const isBatch = files.length > 1;
+        showToast(isBatch ? `Batch scanning ${files.length} sheets...` : 'Aligning & grading answer sheet...', 'info');
+
+        for (let i = 0; i < files.length; i++) {
+          const fileUrl = URL.createObjectURL(files[i]);
+          try {
+            const img = await loadImageFromUrl(fileUrl);
+            state.currentImage = img;
+            state.corners = detectRegistrationCorners(img);
+            // Automatically record when batch uploading multiple sheets, or record & preview on single upload
+            gradeCurrentSheet(true);
+            setWorkspaceView('graded');
+          } catch (err) {
+            console.error('Failed to process file:', files[i].name, err);
+            showToast(`Could not process ${files[i].name}`, 'error');
+          } finally {
+            URL.revokeObjectURL(fileUrl);
+          }
+        }
+
+        if (isBatch) {
+          showToast(`Finished grading & recording ${files.length} sheets!`, 'success');
+        }
+      }
+
+      // =========================================================================
+      // 10. CAMERA CAPTURE WORKFLOW
+      // =========================================================================
+      async function startCamera() {
+        stopCamera();
+        try {
+          const stream = await navigator.mediaDevices.getUserMedia({
+            video: {
+              facingMode: { ideal: state.facingMode },
+              width: { ideal: 1920 },
+              height: { ideal: 2560 },
+            },
+            audio: false,
+          });
+          state.cameraStream = stream;
+          dom.cameraVideo.srcObject = stream;
+        } catch (err) {
+          console.error('Camera access error:', err);
+          showToast('Unable to access camera. Please allow camera permissions or use Upload Mode.', 'error');
+        }
+      }
+
+      function stopCamera() {
+        if (state.cameraStream) {
+          state.cameraStream.getTracks().forEach((t) => t.stop());
+          state.cameraStream = null;
+        }
+      }
+
+      async function captureFromCamera() {
+        const video = dom.cameraVideo;
+        if (!video.videoWidth || !video.videoHeight) {
+          showToast('Camera feed not ready yet.', 'warning');
+          return;
+        }
+
+        const capCanvas = document.createElement('canvas');
+        capCanvas.width = video.videoWidth;
+        capCanvas.height = video.videoHeight;
+        capCanvas.getContext('2d').drawImage(video, 0, 0);
+
+        const dataUrl = capCanvas.toDataURL('image/jpeg', 0.95);
+        const img = await loadImageFromUrl(dataUrl);
+        state.currentImage = img;
+        state.corners = detectRegistrationCorners(img);
+        gradeCurrentSheet(true);
+        setWorkspaceView('graded');
+        showToast('Sheet captured, graded, and added to records!', 'success');
+      }
+
+      // =========================================================================
+      // 11. RECORDED SCORES TABLE, CSV EXPORT & PRINT REPORT
+      // =========================================================================
+      function addEvaluationToRecords(evalObj) {
+        const record = {
+          id: Date.now() + Math.random().toString(36).slice(2, 6),
+          timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+          typedName: '',
+          nameDataUrl: evalObj.nameDataUrl,
+          classDataUrl: evalObj.classDataUrl,
+          gradedDataUrl: evalObj.gradedDataUrl,
+          rawPoints: evalObj.rawPoints,
+          maxPoints: evalObj.maxPoints,
+          percentage: evalObj.percentage,
+          correctCount: evalObj.correctCount,
+          wrongCount: evalObj.wrongCount,
+          blankOrMultiCount: evalObj.blankOrMultiCount,
+          responses: evalObj.responses,
+        };
+
+        state.records.push(record);
+        saveToLocalStorage();
+        renderRecordsTable();
+        updateHeaderStats();
+      }
+
+      function renderRecordsTable() {
+        dom.recordsTbody.innerHTML = '';
+        updateHeaderStats();
+
+        if (state.records.length === 0) {
+          dom.recordsTbody.appendChild(dom.emptyRecordsRow);
+          return;
+        }
+
+        state.records.forEach((rec, index) => {
+          const tr = document.createElement('tr');
+          tr.className = 'hover:bg-indigo-50/40 transition';
+
+          // # Column
+          const tdNum = document.createElement('td');
+          tdNum.className = 'py-2.5 px-3 text-center font-mono font-bold text-slate-500';
+          tdNum.textContent = index + 1;
+          tr.appendChild(tdNum);
+
+          // Cropped Name Image
+          const tdNameImg = document.createElement('td');
+          tdNameImg.className = 'py-2 px-3';
+          const nameImg = document.createElement('img');
+          nameImg.src = rec.nameDataUrl;
+          nameImg.alt = `Student ${index + 1} Name`;
+          nameImg.className = 'h-11 max-w-[230px] object-contain bg-white border border-slate-200 rounded-lg p-1 shadow-xs';
+          tdNameImg.appendChild(nameImg);
+          tr.appendChild(tdNameImg);
+
+          // Cropped Class Image
+          const tdClassImg = document.createElement('td');
+          tdClassImg.className = 'py-2 px-3';
+          const classImg = document.createElement('img');
+          classImg.src = rec.classDataUrl;
+          classImg.alt = `Student ${index + 1} Class`;
+          classImg.className = 'h-11 max-w-[130px] object-contain bg-white border border-slate-200 rounded-lg p-1 shadow-xs';
+          tdClassImg.appendChild(classImg);
+          tr.appendChild(tdClassImg);
+
+          // Editable Typed Name Input (optional for CSV clarity)
+          const tdTyped = document.createElement('td');
+          tdTyped.className = 'py-2 px-3';
+          const input = document.createElement('input');
+          input.type = 'text';
+          input.value = rec.typedName || '';
+          input.placeholder = 'Optional: type name...';
+          input.className = 'w-full text-xs px-2.5 py-1.5 rounded-lg border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500 bg-white';
+          input.addEventListener('input', (e) => {
+            rec.typedName = e.target.value;
+            saveToLocalStorage();
+          });
+          tdTyped.appendChild(input);
+          tr.appendChild(tdTyped);
+
+          // Score
+          const tdScore = document.createElement('td');
+          tdScore.className = 'py-2.5 px-3 text-right font-mono font-bold text-slate-900';
+          tdScore.textContent = `${rec.rawPoints} / ${rec.maxPoints}`;
+          tr.appendChild(tdScore);
+
+          // Percentage Badge
+          const tdPct = document.createElement('td');
+          tdPct.className = 'py-2.5 px-3 text-center';
+          const pctVal = parseFloat(rec.percentage);
+          const badgeClass =
+            pctVal >= 75
+              ? 'bg-emerald-100 text-emerald-800'
+              : pctVal >= 50
+              ? 'bg-amber-100 text-amber-800'
+              : 'bg-rose-100 text-rose-800';
+          tdPct.innerHTML = `<span class="px-2 py-0.5 rounded-full text-xs font-mono font-bold ${badgeClass}">${rec.percentage}%</span>`;
+          tr.appendChild(tdPct);
+
+          // Actions (Inspect Breakdown + Delete)
+          const tdActions = document.createElement('td');
+          tdActions.className = 'py-2.5 px-3 text-center';
+          const actionWrap = document.createElement('div');
+          actionWrap.className = 'inline-flex items-center gap-1.5';
+
+          const btnInspect = document.createElement('button');
+          btnInspect.type = 'button';
+          btnInspect.title = 'Inspect Item Breakdown';
+          btnInspect.className = 'px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-semibold transition';
+          btnInspect.textContent = 'Details';
+          btnInspect.addEventListener('click', () => openBreakdownModal(rec, index + 1));
+
+          const btnDel = document.createElement('button');
+          btnDel.type = 'button';
+          btnDel.title = 'Delete Record';
+          btnDel.className = 'p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition';
+          btnDel.innerHTML = `<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" /></svg>`;
+          btnDel.addEventListener('click', () => {
+            state.records.splice(index, 1);
+            saveToLocalStorage();
+            renderRecordsTable();
+            showToast('Record removed.', 'info');
+          });
+
+          actionWrap.appendChild(btnInspect);
+          actionWrap.appendChild(btnDel);
+          tdActions.appendChild(actionWrap);
+          tr.appendChild(tdActions);
+
+          dom.recordsTbody.appendChild(tr);
+        });
+      }
+
+      function openBreakdownModal(rec, scanNumber) {
+        dom.modalSubtitle.textContent = `Scan #${scanNumber} · Recorded at ${rec.timestamp} (${rec.correctCount} correct, ${rec.wrongCount} wrong, ${rec.blankOrMultiCount} blank/multi)`;
+        dom.modalNameImg.src = rec.nameDataUrl;
+        dom.modalClassImg.src = rec.classDataUrl;
+        dom.modalScoreBadge.textContent = `${rec.rawPoints} / ${rec.maxPoints} (${rec.percentage}%)`;
+
+        dom.modalItemsGrid.innerHTML = '';
+        rec.responses.forEach((r) => {
+          const card = document.createElement('div');
+          let style = 'bg-slate-50 border-slate-200 text-slate-600';
+          if (r.status === 'correct') style = 'bg-emerald-50 border-emerald-200 text-emerald-800';
+          else if (r.status === 'wrong') style = 'bg-rose-50 border-rose-200 text-rose-800';
+          else if (r.status === 'multi') style = 'bg-amber-50 border-amber-200 text-amber-800';
+
+          card.className = `px-2.5 py-1.5 rounded-lg border flex items-center justify-between font-mono ${style}`;
+          card.innerHTML = `
+            <span class="font-bold">#${r.itemNum}</span>
+            <span>Ans: <strong>${r.studentChoice || '—'}</strong></span>
+            <span class="text-[10px] opacity-75">Key:${r.keyChoice || '-'}</span>
+          `;
+          dom.modalItemsGrid.appendChild(card);
+        });
+
+        dom.breakdownModal.classList.remove('hidden');
+      }
+
+      function exportRecordsToCsv() {
+        if (state.records.length === 0) {
+          showToast('No recorded scores to export yet.', 'warning');
+          return;
+        }
+
+        const headers = [
+          'Scan #',
+          'Recorded Student Name',
+          'Score',
+          'Max Score',
+          'Percentage',
+          'Correct',
+          'Wrong',
+          'Blank/Multi',
+          ...Array.from({ length: TOTAL_ITEMS }, (_, i) => `Q${i + 1}`),
+        ];
+
+        const rows = state.records.map((rec, idx) => {
+          const escapedName = `"${(rec.typedName || `Student_${idx + 1}`).replace(/"/g, '""')}"`;
+          const answers = rec.responses.map((r) => r.studentChoice || '');
+          return [
+            idx + 1,
+            escapedName,
+            rec.rawPoints,
+            rec.maxPoints,
+            `${rec.percentage}%`,
+            rec.correctCount,
+            rec.wrongCount,
+            rec.blankOrMultiCount,
+            ...answers,
+          ].join(',');
+        });
+
+        const csvContent = [headers.join(','), ...rows].join('\n');
+        const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = `SnapGrade_OMR_Results_${new Date().toISOString().slice(0, 10)}.csv`;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        URL.revokeObjectURL(url);
+        showToast('CSV file downloaded!', 'success');
+      }
+
+      function openPrintReport() {
+        if (state.records.length === 0) {
+          showToast('Scan at least one sheet to generate a printable report.', 'warning');
+          return;
+        }
+
+        dom.printReportDate.textContent = `Generated: ${new Date().toLocaleString()}`;
+        dom.printReportMeta.textContent = `65-Item Multiple Choice (A–F) · Total Students Graded: ${state.records.length}`;
+        dom.printReportTbody.innerHTML = '';
+
+        state.records.forEach((rec, idx) => {
+          const tr = document.createElement('tr');
+          tr.innerHTML = `
+            <td class="border border-slate-300 py-1.5 px-2 text-center font-mono font-bold">${idx + 1}</td>
+            <td class="border border-slate-300 py-1.5 px-2">
+              <img src="${rec.nameDataUrl}" alt="Name" class="h-10 max-w-[220px] object-contain" />
+            </td>
+            <td class="border border-slate-300 py-1.5 px-2">
+              <img src="${rec.classDataUrl}" alt="Class" class="h-10 max-w-[120px] object-contain" />
+            </td>
+            <td class="border border-slate-300 py-1.5 px-3 text-xs">${rec.typedName || '—'}</td>
+            <td class="border border-slate-300 py-1.5 px-3 text-right font-mono font-bold">${rec.rawPoints} / ${rec.maxPoints}</td>
+            <td class="border border-slate-300 py-1.5 px-3 text-center font-mono">${rec.percentage}%</td>
+          `;
+          dom.printReportTbody.appendChild(tr);
+        });
+
+        dom.printModal.classList.remove('hidden');
+      }
+
+      // =========================================================================
+      // 12. EVENT LISTENERS & INITIALIZATION
+      // =========================================================================
+      function bindEvents() {
+        // Key Controls
+        dom.btnApplyQuickKey.addEventListener('click', () => applyKeyString(dom.quickKeyInput.value, true));
+        dom.quickKeyInput.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter') applyKeyString(dom.quickKeyInput.value, true);
+        });
+        dom.btnSampleKey.addEventListener('click', () => applyKeyString(SAMPLE_KEY_STRING, true));
+        dom.btnSaveKey.addEventListener('click', () => {
+          saveToLocalStorage();
+          showToast('Answer key & settings saved to browser!', 'success');
+        });
+        dom.btnClearKey.addEventListener('click', () => {
+          state.answerKey = Array(TOTAL_ITEMS).fill('');
+          dom.quickKeyInput.value = '';
+          renderAnswerKeyList();
+          if (state.currentImage && state.corners) gradeCurrentSheet(false);
+          showToast('Answer key cleared.', 'info');
+        });
+
+        dom.pointsPerItem.addEventListener('change', (e) => {
+          const val = parseFloat(e.target.value);
+          state.pointsPerItem = val > 0 ? val : 1;
+          updateHeaderStats();
+          if (state.currentImage && state.corners) gradeCurrentSheet(false);
+        });
+
+        dom.thresholdSlider.addEventListener('input', (e) => {
+          state.thresholdPercent = parseInt(e.target.value, 10);
+          dom.thresholdValue.textContent = `${state.thresholdPercent}%`;
+          if (state.currentImage && state.corners) {
+            gradeCurrentSheet(false);
+          }
+        });
+
+        // Scanner Tabs
+        dom.tabUploadMode.addEventListener('click', () => {
+          stopCamera();
+          dom.panelCameraMode.classList.add('hidden');
+          dom.panelUploadMode.classList.remove('hidden');
+          dom.tabUploadMode.className = 'px-3 py-1.5 rounded-lg text-xs font-semibold bg-indigo-600 text-white shadow-sm transition';
+          dom.tabCameraMode.className = 'px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-300 hover:text-white transition';
+        });
+
+        dom.tabCameraMode.addEventListener('click', () => {
+          dom.panelUploadMode.classList.add('hidden');
+          dom.panelCameraMode.classList.remove('hidden');
+          dom.tabCameraMode.className = 'px-3 py-1.5 rounded-lg text-xs font-semibold bg-indigo-600 text-white shadow-sm transition';
+          dom.tabUploadMode.className = 'px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-300 hover:text-white transition';
+          startCamera();
+        });
+
+        // File Input & Drag-and-Drop
+        dom.sheetFileInput.addEventListener('change', (e) => {
+          if (e.target.files && e.target.files.length > 0) {
+            processUploadedFiles(e.target.files);
+            e.target.value = '';
+          }
+        });
+
+        dom.dropZone.addEventListener('dragover', (e) => {
+          e.preventDefault();
+          dom.dropZone.classList.add('border-indigo-600', 'bg-indigo-100/70');
+        });
+        dom.dropZone.addEventListener('dragleave', () => {
+          dom.dropZone.classList.remove('border-indigo-600', 'bg-indigo-100/70');
+        });
+        dom.dropZone.addEventListener('drop', (e) => {
+          e.preventDefault();
+          dom.dropZone.classList.remove('border-indigo-600', 'bg-indigo-100/70');
+          if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+            processUploadedFiles(e.dataTransfer.files);
+          }
+        });
+
+        // Camera Buttons
+        dom.btnSwitchCamera.addEventListener('click', () => {
+          state.facingMode = state.facingMode === 'environment' ? 'user' : 'environment';
+          startCamera();
+        });
+        dom.btnCapturePhoto.addEventListener('click', captureFromCamera);
+
+        // Workspace Controls
+        dom.btnViewGraded.addEventListener('click', () => setWorkspaceView('graded'));
+        dom.btnViewCorners.addEventListener('click', () => setWorkspaceView('corners'));
+        dom.btnAutoDetect.addEventListener('click', () => {
+          if (!state.currentImage) return;
+          state.corners = detectRegistrationCorners(state.currentImage);
+          gradeCurrentSheet(false);
+          showToast('Re-detected registration markers.', 'info');
+        });
+
+        dom.btnRecordCurrent.addEventListener('click', () => {
+          if (!state.lastEvaluation) return;
+          addEvaluationToRecords(state.lastEvaluation);
+          showToast('Added current sheet to recorded scores!', 'success');
+        });
+
+        // Mouse & Touch Events for Corner Canvas
+        dom.cornerCanvas.addEventListener('mousedown', (e) => handleCornerPointerDown(e.clientX, e.clientY));
+        window.addEventListener('mousemove', (e) => handleCornerPointerMove(e.clientX, e.clientY));
+        window.addEventListener('mouseup', handleCornerPointerUp);
+
+        dom.cornerCanvas.addEventListener('touchstart', (e) => {
+          if (e.touches.length === 1) {
+            e.preventDefault();
+            handleCornerPointerDown(e.touches[0].clientX, e.touches[0].clientY);
+          }
+        }, { passive: false });
+        dom.cornerCanvas.addEventListener('touchmove', (e) => {
+          if (e.touches.length === 1 && state.draggingCornerIdx !== -1) {
+            e.preventDefault();
+            handleCornerPointerMove(e.touches[0].clientX, e.touches[0].clientY);
+          }
+        }, { passive: false });
+        window.addEventListener('touchend', handleCornerPointerUp);
+
+        // Export & Clear Records
+        dom.btnExportCsv.addEventListener('click', exportRecordsToCsv);
+        dom.btnExportCsvTop.addEventListener('click', exportRecordsToCsv);
+        dom.btnClearRecords.addEventListener('click', () => {
+          if (state.records.length === 0) return;
+          state.records = [];
+          saveToLocalStorage();
+          renderRecordsTable();
+          showToast('All recorded scores cleared.', 'info');
+        });
+
+        // Modals
+        dom.btnCloseModal.addEventListener('click', () => dom.breakdownModal.classList.add('hidden'));
+        dom.breakdownModal.addEventListener('click', (e) => {
+          if (e.target === dom.breakdownModal) dom.breakdownModal.classList.add('hidden');
+        });
+
+        dom.btnOpenPrintReport.addEventListener('click', openPrintReport);
+        dom.btnClosePrint.addEventListener('click', () => dom.printModal.classList.add('hidden'));
+        dom.btnTriggerPrint.addEventListener('click', () => window.print());
+      }
+
+      // Initialize App
+      loadFromLocalStorage();
+      renderAnswerKeyList();
+      renderRecordsTable();
+      bindEvents();
+    })();
+  </script>
+</body>
+</html>
